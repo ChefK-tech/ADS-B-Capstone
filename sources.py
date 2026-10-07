@@ -336,6 +336,10 @@ def airport_flights(df: pd.DataFrame, airport: dict, near_nm: float = 4.0, agl_f
             low = (dist <= near_nm) & (f["alt_ft"].fillna(1e9).to_numpy() - elev <= agl_ft)
             if not low.any():
                 continue
+            # never airborne (taxiing with the transponder on): every fix is on the ground near the field
+            on_ground = (f["alt_ft"].fillna(0).to_numpy() <= 0) & (dist <= 1.0)
+            if on_ground.all():
+                continue
             f = f.copy()
             f["flight_id"] = f"{icao}-{int(f['time'].iloc[0])}"
             f["origin"] = code if low[:3].any() and f["time"].iloc[0] > rec_start + margin else ""

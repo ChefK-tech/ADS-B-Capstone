@@ -135,6 +135,14 @@ class AirportFlightTests(unittest.TestCase):
         self.assertNotIn("ovr", got)
         self.assertNotIn("far", got)
 
+    def test_aircraft_that_only_taxis_is_not_a_flight(self):
+        lat, lon = KAFF["lat"], KAFF["lon"]
+        df = sources.normalize(pd.concat([
+            path("far", 0, 181, lat + 0.5, lon, alt0=30000),
+            path("taxi", 600, 30, lat, lon, dlat=0.0005, alt0=0),   # "ground" altitude, creeping along
+        ]))
+        self.assertNotIn("taxi", set(sources.airport_flights(df, KAFF)["icao24"]))
+
     def test_gap_splits_one_aircraft_into_two_flights(self):
         lat, lon, e = KAFF["lat"], KAFF["lon"], KAFF["elev_ft"]
         df = sources.normalize(pd.concat([
@@ -220,6 +228,17 @@ class RenderTests(unittest.TestCase):
         self.assertEqual(tracks[tw["u"]]["fid"], "tug-1")
         self.assertTrue(tracks[tw["g"]]["gl"])
         self.assertEqual({t["fid"]: t["o"] for t in tracks}["tug-1"], "KAFF")
+
+    def test_on_ground_fixes_near_field_use_field_elevation(self):
+        from render import ground_to_field_elevation
+        lat, lon = KAFF["lat"], KAFF["lon"]
+        df = sources.normalize(pd.concat([
+            path("ldg", 0, 3, lat, lon, alt0=0),              # on the runway
+            path("sea", 0, 3, lat + 1, lon, alt0=0),          # 60 nm away: leave alone
+        ]))
+        out = ground_to_field_elevation(df, KAFF)
+        self.assertEqual(set(out[out.icao24 == "ldg"]["alt_ft"]), {KAFF["elev_ft"]})
+        self.assertEqual(set(out[out.icao24 == "sea"]["alt_ft"]), {0})
 
     def test_no_route_fields_without_origin_dest(self):
         df = sources.normalize(path("a", 0, 5, 39, -105, dlat=0.001))

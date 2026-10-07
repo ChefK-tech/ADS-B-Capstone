@@ -16,6 +16,19 @@ def _num(v, nd=None):
     return round(float(v), nd) if nd else int(round(float(v)))
 
 
+def ground_to_field_elevation(df: pd.DataFrame, airport: dict, radius_nm: float = 3.0) -> pd.DataFrame:
+    """ADS-B reports "on ground" instead of an altitude; loaders store that as 0 ft. Near a field
+    that isn't at sea level, 0 ft would draw a fake dive, so put those fixes at field elevation."""
+    from sources import _haversine_nm
+    near = _haversine_nm(airport["lat"], airport["lon"], df["lat"].to_numpy(), df["lon"].to_numpy()) <= radius_nm
+    ground = near & (df["alt_ft"] == 0).to_numpy()
+    if not ground.any():
+        return df
+    df = df.copy()
+    df.loc[ground, "alt_ft"] = airport["elev_ft"]
+    return df
+
+
 def build_payload(df: pd.DataFrame, min_points: int = 2, airport: dict | None = None,
                   tows: list[dict] | None = None, overlays: dict | None = None) -> dict:
     from reference import is_glider
@@ -57,6 +70,8 @@ def render_html(df: pd.DataFrame, out: Path, title: str = "ADS-B Playback",
     """Write the HTML map. With `enrich`, aircraft types are looked up and aerotows detected;
     with `with_overlays` and an airport, runways, range rings and airspace are drawn."""
     tows, ov = None, None
+    if airport:
+        df = ground_to_field_elevation(df, airport)
     if enrich:
         import analysis
         import reference
