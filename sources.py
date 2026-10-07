@@ -2,7 +2,8 @@
 
 Every fetcher/loader returns a pandas DataFrame in the normalized schema:
     time (unix s), icao24, callsign, lat, lon, alt_ft, speed_kt, track_deg
-plus optional per-flight columns: flight_id (defaults to icao24), origin, dest
+plus optional per-flight columns: flight_id (defaults to icao24), origin, dest,
+and per-aircraft columns: type (ICAO designator), reg, desc, category (ADS-B emitter category)
 """
 from __future__ import annotations
 
@@ -17,7 +18,8 @@ import pandas as pd
 import requests
 
 COLUMNS = ["time", "icao24", "callsign", "lat", "lon", "alt_ft", "speed_kt", "track_deg"]
-FLIGHT_COLUMNS = ["flight_id", "origin", "dest"]
+FLIGHT_COLUMNS = ["flight_id", "origin", "dest", "type", "reg", "desc", "category"]
+_TEXT_COLUMNS = ["origin", "dest", "type", "reg", "desc", "category"]
 M_TO_FT = 3.28084
 MS_TO_KT = 1.943844
 MAX_SPEED_KT = 1000  # anything faster between consecutive fixes is a bad position
@@ -64,7 +66,7 @@ def normalize(df: pd.DataFrame) -> pd.DataFrame:
     df["callsign"] = df["callsign"].fillna("").astype(str).str.strip()
     df["flight_id"] = df["flight_id"].where(df["flight_id"].notna() & (df["flight_id"] != ""), df["icao24"])
     df["flight_id"] = df["flight_id"].astype(str)
-    for c in ["origin", "dest"]:
+    for c in _TEXT_COLUMNS:
         df[c] = df[c].fillna("").astype(str).str.strip()
     for c in ["time", "lat", "lon", "alt_ft", "speed_kt", "track_deg"]:
         df[c] = pd.to_numeric(df[c], errors="coerce")
@@ -81,10 +83,9 @@ def normalize(df: pd.DataFrame) -> pd.DataFrame:
     derived = (dist / (dt / 3600)).where(dt > 0)
     df["speed_kt"] = df["speed_kt"].fillna(derived.round(0))
 
-    # Fill callsign per aircraft (most snapshots repeat it, some omit it).
-    df["callsign"] = df.groupby("flight_id")["callsign"].transform(
-        lambda s: s.replace("", np.nan).ffill().bfill().fillna("")
-    )
+    # Fill callsign/type etc. per flight (most snapshots repeat them, some omit them).
+    for c in ["callsign", "type", "reg", "desc", "category"]:
+        df[c] = df.groupby("flight_id")[c].transform(lambda s: s.replace("", np.nan).ffill().bfill().fillna(""))
     return df.reset_index(drop=True)
 
 
@@ -110,8 +111,12 @@ def _adsblol_snapshot(lat: float, lon: float, radius_nm: float) -> pd.DataFrame:
             "alt_ft": 0 if alt == "ground" else alt,
             "speed_kt": ac.get("gs"),
             "track_deg": ac.get("track"),
+            "type": ac.get("t", ""),
+            "reg": ac.get("r", ""),
+            "desc": ac.get("desc", ""),
+            "category": ac.get("category", ""),
         })
-    return pd.DataFrame(rows, columns=COLUMNS)
+    return pd.DataFrame(rows, columns=COLUMNS + FLIGHT_COLUMNS)
 
 
 def record_adsblol(lat: float, lon: float, radius_nm: float, minutes: float,
@@ -137,7 +142,7 @@ def record_adsblol(lat: float, lon: float, radius_nm: float, minutes: float,
             break
         _time.sleep(max(0, interval - (_time.time() - t0)))
     print(file=sys.stderr)
-    return normalize(pd.concat(frames, ignore_index=True)) if frames else pd.DataFrame(columns=COLUMNS)
+    return normalize(pd.concat(frames, ignore_index=True)) if frames else pd.DataFrame(columns=COLUMNS + FLIGHT_COLUMNS)
 
 
 # --------------------------------------------------------------------------- #

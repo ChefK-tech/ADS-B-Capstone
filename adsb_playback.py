@@ -18,6 +18,7 @@ from pathlib import Path
 
 import pandas as pd
 
+import reference
 import sources
 from render import render_html
 
@@ -41,8 +42,9 @@ def _summary(df: pd.DataFrame) -> str:
     return f"{df['icao24'].nunique()} aircraft, {len(df)} positions, {span:.1f} min"
 
 
-def _render(df: pd.DataFrame, out: Path, title: str, open_: bool, airport: dict | None = None):
-    path = render_html(df, out, title, airport)
+def _render(df: pd.DataFrame, out: Path, title: str, open_: bool, airport: dict | None = None,
+            enrich: bool = True, overlays: bool = True):
+    path = render_html(df, out, title, airport, enrich=enrich, with_overlays=overlays)
     print(f"wrote {path} ({path.stat().st_size / 1024:.0f} KB)")
     if open_:
         webbrowser.open(path.resolve().as_uri())
@@ -53,10 +55,12 @@ def cmd_fetch(a):
     if a.source == "opensky":
         bbox = tuple(float(x) for x in a.bbox.split(","))
         df = sources.fetch_opensky(bbox, max_aircraft=a.max_aircraft)
-        out.parent.mkdir(parents=True, exist_ok=True)
-        df.to_csv(out, index=False)
     else:
-        df = sources.record_adsblol(a.lat, a.lon, a.radius, a.minutes, a.interval, out)
+        df = sources.record_adsblol(a.lat, a.lon, a.radius, a.minutes, a.interval,
+                                    out.with_name(out.stem + "_raw.csv"))
+    df = reference.enrich_aircraft(df)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    df.to_csv(out, index=False)
     print(f"saved {out}: {_summary(df)}")
     if a.render:
         _render(df, out.with_suffix(".html"), out.stem, a.open)
@@ -77,6 +81,7 @@ def cmd_airport(a):
         df = sources.fetch_airport_opensky(ap, a.hours, a.max_flights)
     if df.empty:
         sys.exit(f"no flights to or from {ap['icao']} found; try a longer --hours or --live")
+    df = reference.enrich_aircraft(df)
     if a.only in ("departures", "arrivals"):
         col = "origin" if a.only == "departures" else "dest"
         df = df[df[col] == ap["icao"]]
@@ -106,7 +111,7 @@ def cmd_render(a):
     print(f"loaded {_summary(df)}")
     out = Path(a.output) if a.output else Path(a.inputs[0]).with_suffix(".html")
     ap = sources.lookup_airport(a.airport) if a.airport else None
-    _render(df, out, a.title or out.stem, a.open, ap)
+    _render(df, out, a.title or out.stem, a.open, ap, enrich=not a.no_enrich, overlays=not a.no_overlays)
 
 
 def cmd_demo(a):
@@ -167,7 +172,9 @@ def main(argv=None):
     rd.add_argument("--callsign", help="comma-separated callsign prefixes to keep (e.g. UAL,DAL)")
     rd.add_argument("--start", help="unix seconds or ISO time (UTC)")
     rd.add_argument("--end", help="unix seconds or ISO time (UTC)")
-    rd.add_argument("--airport", help="airport code to mark on the map")
+    rd.add_argument("--airport", help="airport code to mark on the map (adds runways, rings, airspace)")
+    rd.add_argument("--no-enrich", action="store_true", help="skip aircraft type lookup and tow detection")
+    rd.add_argument("--no-overlays", action="store_true", help="skip runways/rings/airspace overlays")
     rd.add_argument("--open", action="store_true")
     rd.set_defaults(func=cmd_render)
 

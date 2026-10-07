@@ -12,7 +12,10 @@
     --text: #e6e9ef;
     --muted: #8b93a3;
     --accent: #4da3ff;
+    --tow: #ffd400;
+    --edit: #ff9f43;
     --border: rgba(255, 255, 255, 0.10);
+    --field: #222831;
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: #111; color: var(--text);
@@ -20,6 +23,8 @@
   #map { position: absolute; inset: 0; }
   .panel { position: absolute; z-index: 1000; background: var(--panel); border: 1px solid var(--border);
     border-radius: 10px; box-shadow: 0 4px 18px rgba(0,0,0,.35); backdrop-filter: blur(6px); }
+  select { background: var(--field); color: var(--text); border: 1px solid var(--border); border-radius: 5px; padding: 2px 4px; }
+  small { color: var(--muted); }
 
   /* Playback bar */
   #bar { left: 50%; transform: translateX(-50%); bottom: 18px; width: min(900px, calc(100% - 32px));
@@ -29,76 +34,100 @@
   #play:hover { filter: brightness(1.1); }
   #slider { width: 100%; accent-color: var(--accent); }
   #clock { font-variant-numeric: tabular-nums; font-size: 15px; font-weight: 600; text-align: right; min-width: 92px; }
-  #clock small { display: block; font-size: 11px; font-weight: 400; color: var(--muted); }
+  #clock small { display: block; font-size: 11px; font-weight: 400; }
   #opts { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--muted); }
   #opts label { display: inline-flex; align-items: center; gap: 5px; }
-  select { background: #222831; color: var(--text); border: 1px solid var(--border); border-radius: 5px; padding: 2px 4px; }
   #count { margin-left: auto; }
 
   /* Aircraft list */
-  #side { top: 12px; right: 12px; width: 230px; max-height: calc(100% - 180px); display: flex; flex-direction: column; }
+  #side { top: 12px; right: 12px; width: 260px; max-height: calc(100% - 180px); display: flex; flex-direction: column; }
   #side header { padding: 8px 10px; border-bottom: 1px solid var(--border); display: flex; gap: 6px; align-items: center; }
   #side header strong { flex: 1; }
   #side header button { background: none; border: 1px solid var(--border); color: var(--muted); border-radius: 4px;
     font-size: 11px; cursor: pointer; padding: 1px 6px; }
-  #filter { margin: 6px 10px; padding: 4px 6px; background: #222831; color: var(--text);
+  #side .tools { display: flex; gap: 6px; margin: 6px 10px 2px; }
+  #filter { flex: 1; min-width: 0; padding: 4px 6px; background: var(--field); color: var(--text);
     border: 1px solid var(--border); border-radius: 5px; }
+  #side .tools2 { display: flex; gap: 6px; margin: 4px 10px 6px; }
+  #side .tools2 select { flex: 1; min-width: 0; }
   #list { overflow-y: auto; padding: 2px 0 6px; }
   .ac { display: flex; align-items: center; gap: 6px; padding: 2px 10px; cursor: pointer; white-space: nowrap; }
   .ac:hover { background: rgba(255,255,255,.06); }
   .ac.inactive { opacity: .45; }
   .ac.following { background: rgba(77,163,255,.18); }
   .ac .sw { width: 10px; height: 10px; border-radius: 2px; flex: none; }
-  .ac .cs { font-weight: 600; min-width: 64px; }
-  .ac .hx { color: var(--muted); font-family: ui-monospace, Menlo, monospace; font-size: 11px; }
+  .ac .cs { font-weight: 600; min-width: 62px; }
+  .ac .ty { color: var(--muted); font-size: 11px; min-width: 34px; }
+  .ac .hx { color: var(--muted); font-family: ui-monospace, Menlo, monospace; font-size: 11px; overflow: hidden; text-overflow: ellipsis; }
+  .ac .ed { color: var(--edit); font-size: 11px; }
+  .ac .dl { margin-left: auto; color: var(--muted); padding: 0 2px; border-radius: 3px; }
+  .ac .dl:hover { color: var(--text); background: rgba(255,255,255,.12); }
 
   /* Legend */
-  #legend { left: 12px; bottom: 18px; padding: 8px 10px; width: 170px; }
+  #legend { left: 12px; bottom: 18px; padding: 8px 10px; width: 170px; max-height: 40%; overflow-y: auto; }
   #legend .ramp { height: 10px; border-radius: 3px; margin: 4px 0 2px; }
   #legend .ticks { display: flex; justify-content: space-between; color: var(--muted); font-size: 10px; }
+  #legend .key { display: flex; align-items: center; gap: 6px; font-size: 11px; }
+  #legend .key i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
 
   /* Aircraft markers */
   .plane { width: 22px; height: 22px; }
-  .plane svg { width: 22px; height: 22px; filter: drop-shadow(0 0 1.5px rgba(0,0,0,.9)); transition: none; }
+  .plane svg { width: 22px; height: 22px; filter: drop-shadow(0 0 1.5px rgba(0,0,0,.9)); }
   .leaflet-tooltip.cs-label { background: rgba(20,24,31,.8); color: #fff; border: 0; box-shadow: none;
     padding: 0 4px; font-size: 11px; font-weight: 600; }
-  .leaflet-tooltip.cs-label::before { display: none; }
+  .leaflet-tooltip.cs-label::before, .leaflet-tooltip.ref-label::before { display: none; }
+  .leaflet-tooltip.ref-label { background: none; border: 0; box-shadow: none; color: rgba(255,255,255,.65);
+    font-size: 10px; font-weight: 600; padding: 0; text-shadow: 0 0 3px #000; }
   .leaflet-popup-content { font-size: 12px; margin: 10px 12px; }
-  .ac .dl { margin-left: auto; color: var(--muted); padding: 0 2px; border-radius: 3px; }
-  .ac .dl:hover { color: var(--text); background: rgba(255,255,255,.12); }
   .leaflet-popup-content .exp { margin-top: 6px; width: 100%; padding: 4px 8px; border: 0; border-radius: 5px;
-    background: #4da3ff; color: #fff; font-weight: 600; cursor: pointer; }
+    background: var(--accent); color: #fff; font-weight: 600; cursor: pointer; }
   .leaflet-interactive { cursor: pointer; }
   .leaflet-popup-content table td:first-child { color: #666; padding-right: 10px; }
 
   /* Track details panel */
-  #detail { top: 12px; left: 56px; width: 330px; max-height: calc(100% - 150px); display: none; flex-direction: column; }
+  #detail { top: 12px; left: 56px; width: 360px; max-height: calc(100% - 150px); display: none; flex-direction: column; }
   #detail.open { display: flex; }
+  #detail.editing { border-color: var(--edit); }
   #detail header { padding: 8px 10px; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 8px; }
   #detail header .ttl { flex: 1; font-weight: 700; font-size: 14px; }
-  #detail header .ttl small { display: block; font-weight: 400; font-size: 11px; color: var(--muted); }
+  #detail header .ttl small { display: block; font-weight: 400; font-size: 11px; }
   #detail header button { background: none; border: 0; color: var(--muted); font-size: 18px; cursor: pointer; line-height: 1; }
   #detail .body { overflow-y: auto; padding: 4px 10px 10px; }
   #detail h4 { margin: 10px 0 4px; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+  #detail h4 small { text-transform: none; letter-spacing: 0; font-weight: 400; }
   #detail table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
   #detail .sum td { padding: 2px 0; border-bottom: 1px solid var(--border); }
   #detail .sum td:first-child { color: var(--muted); width: 45%; }
+  #detail .chartbox { position: relative; }
+  #chart { width: 100%; height: 120px; display: block; cursor: crosshair; touch-action: none; }
+  #chartInfo { position: absolute; top: 2px; right: 4px; font-size: 11px; color: var(--muted); pointer-events: none;
+    font-variant-numeric: tabular-nums; }
   #detail .fixes { font-size: 11px; }
   #detail .fixes th { position: sticky; top: 0; background: #1b2028; color: var(--muted); font-weight: 600;
     text-align: right; padding: 3px 4px; }
-  #detail .fixes td { text-align: right; padding: 1px 4px; cursor: pointer; }
+  #detail .fixes td { text-align: right; padding: 1px 4px; cursor: pointer; white-space: nowrap; }
   #detail .fixes th:first-child, #detail .fixes td:first-child { text-align: left; }
   #detail .fixes tr:hover td { background: rgba(255,255,255,.07); }
   #detail .fixes tr.cur td { background: rgba(77,163,255,.25); }
-  #detail .fixwrap { max-height: 260px; overflow-y: auto; border: 1px solid var(--border); border-radius: 6px; }
-  #detail .actions { display: flex; gap: 6px; margin-top: 8px; }
+  #detail .fixes .eb { background: none; border: 1px solid var(--border); color: var(--muted); border-radius: 3px;
+    font-size: 10px; padding: 0 3px; cursor: pointer; }
+  #detail .fixes .eb:hover { color: #fff; border-color: var(--edit); }
+  #detail .fixwrap { max-height: 240px; overflow-y: auto; border: 1px solid var(--border); border-radius: 6px; }
+  #detail .actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
   #detail .actions button { flex: 1; padding: 5px; border: 1px solid var(--border); border-radius: 5px;
-    background: #222831; color: var(--text); cursor: pointer; font-weight: 600; }
+    background: var(--field); color: var(--text); cursor: pointer; font-weight: 600; white-space: nowrap; }
   #detail .actions button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  #detail .actions button.edit { border-color: var(--edit); color: var(--edit); }
+  #detail .actions button:disabled { opacity: .4; cursor: default; }
+  #detail .note { font-size: 11px; color: var(--edit); margin-top: 6px; }
+  #detail .tow { padding: 6px 8px; border: 1px solid rgba(255,212,0,.35); border-radius: 6px; margin-bottom: 6px; }
+  #detail .tow b { color: var(--tow); }
+  #detail a { color: var(--accent); cursor: pointer; text-decoration: none; }
+  #detail a:hover { text-decoration: underline; }
 
   @media (max-width: 700px) {
     #detail { left: 8px; right: 8px; width: auto; max-height: 55%; }
-    #side { width: 170px; max-height: 40%; }
+    #side { width: 190px; max-height: 40%; }
     #legend { display: none; }
     #bar { bottom: 8px; }
   }
@@ -109,7 +138,17 @@
 
 <div id="side" class="panel">
   <header><strong>Aircraft</strong><button id="all">all</button><button id="none">none</button></header>
-  <input id="filter" placeholder="Filter callsign / hex">
+  <div class="tools"><input id="filter" placeholder="Filter callsign, type, reg, hex"></div>
+  <div class="tools2">
+    <select id="kind" title="Which aircraft to show">
+      <option value="all">All aircraft</option><option value="glider">Gliders</option>
+      <option value="powered">Powered</option><option value="tow">Aerotow flights</option>
+    </select>
+    <select id="expAll" title="Export every visible track in one file">
+      <option value="">⤓ Export visible…</option><option value="csv">CSV</option><option value="kml">KML (Google Earth)</option>
+      <option value="geojson">GeoJSON</option><option value="gpx">GPX</option>
+    </select>
+  </div>
   <div id="list"></div>
 </div>
 
@@ -118,11 +157,7 @@
   <div class="body" id="dBody"></div>
 </div>
 
-<div id="legend" class="panel">
-  <div>Altitude (ft)</div>
-  <div class="ramp" id="ramp"></div>
-  <div class="ticks"><span>0</span><span>10k</span><span>20k</span><span>30k</span><span>40k+</span></div>
-</div>
+<div id="legend" class="panel"></div>
 
 <div id="bar" class="panel">
   <button id="play" title="Play/pause (space)">▶</button>
@@ -140,7 +175,8 @@
         <option value="900">15 min</option><option value="3600">1 h</option>
       </select></label>
     <label>Color
-      <select id="color"><option value="alt" selected>Altitude</option><option value="ac">Aircraft</option></select></label>
+      <select id="color"><option value="alt" selected>Altitude</option><option value="type">Type</option>
+        <option value="ac">Aircraft</option></select></label>
     <label><input type="checkbox" id="labels" checked> Labels</label>
     <label><input type="checkbox" id="loop"> Loop</label>
     <span id="count"></span>
@@ -149,11 +185,14 @@
 
 <script>
 const DATA = /*__DATA__*/null;
-// DATA = { t0, duration, tracks: [{ id, cs, pts: [[dt, lat, lon, alt, spd, trk], ...] }] }
+/* DATA = { t0, duration, airport, overlays, tows: [{g, u, ts, tr, lat, lon, alt, agl, dur}],
+            tracks: [{ fid, id, cs, ty, reg, desc, gl, o?, d?, pts: [[dt, lat, lon, alt, spd, trk], ...] }] } */
+const AP = DATA.airport, TOWS = DATA.tows || [];
 
 // ---------- helpers ----------
 const ALT_STOPS = [[0, [255, 85, 0]], [5000, [255, 170, 0]], [10000, [230, 230, 0]], [20000, [0, 210, 90]],
                    [30000, [0, 150, 255]], [40000, [190, 60, 255]]];
+const rgb = c => `rgb(${c.map(Math.round).join(',')})`;
 function altColor(a) {
   if (a == null || isNaN(a)) return '#9aa3b5';
   if (a <= ALT_STOPS[0][0]) return rgb(ALT_STOPS[0][1]);
@@ -164,28 +203,38 @@ function altColor(a) {
       return rgb(c0.map((v, k) => v + (c1[k] - v) * f));
     }
   }
-  return rgb(ALT_STOPS[ALT_STOPS.length - 1][1]);
+  return rgb(ALT_STOPS.at(-1)[1]);
 }
-const rgb = c => `rgb(${c.map(Math.round).join(',')})`;
 const altBand = a => (a == null || isNaN(a)) ? -1 : Math.min(9, Math.floor(Math.max(a, 0) / 4500));
 const hueColor = i => `hsl(${(i * 137.508) % 360}, 85%, 60%)`;
+const TYPE_PALETTE = ['#4da3ff', '#ff6b6b', '#51cf66', '#fcc419', '#cc5de8', '#22b8cf', '#ff922b', '#94d82d',
+                      '#f06595', '#5c7cfa', '#20c997', '#e599f7'];
 const pad = n => String(n).padStart(2, '0');
 function fmtTime(t) { const d = new Date(t * 1000);
   return [`${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`,
           `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} UTC`]; }
+const isoTime = dt => new Date((DATA.t0 + dt) * 1000).toISOString().replace('.000Z', 'Z');
 function bearing(la1, lo1, la2, lo2) {
   const r = Math.PI / 180, y = Math.sin((lo2 - lo1) * r) * Math.cos(la2 * r),
         x = Math.cos(la1 * r) * Math.sin(la2 * r) - Math.sin(la1 * r) * Math.cos(la2 * r) * Math.cos((lo2 - lo1) * r);
   return (Math.atan2(y, x) / r + 360) % 360;
 }
+function hav(la1, lo1, la2, lo2) {   // nautical miles
+  const r = Math.PI / 180, a = Math.sin((la2 - la1) * r / 2) ** 2 +
+    Math.cos(la1 * r) * Math.cos(la2 * r) * Math.sin((lo2 - lo1) * r / 2) ** 2;
+  return 2 * 3440.065 * Math.asin(Math.sqrt(a));
+}
 // largest i with pts[i][0] <= t, or -1
 function upper(pts, t) { let lo = 0, hi = pts.length - 1, ans = -1;
   while (lo <= hi) { const m = (lo + hi) >> 1; if (pts[m][0] <= t) { ans = m; lo = m + 1; } else hi = m - 1; }
   return ans; }
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const fmtDur = s => { s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60);
+  return h ? `${h} h ${m} min` : m ? `${m} min ${s % 60} s` : `${s} s`; };
+const num = (v, u = '', d = 0) => v == null || isNaN(v) ? '–' :
+  `${Number(v).toLocaleString(undefined, { maximumFractionDigits: d, minimumFractionDigits: d })}${u}`;
 const GAP = 300; // seconds without data before we stop interpolating / hide the aircraft
-
-document.getElementById('ramp').style.background =
-  `linear-gradient(to right, ${ALT_STOPS.map(([a, c]) => `${rgb(c)} ${a / 400}%`).join(',')})`;
+const FT_TO_M = 0.3048;
 
 // ---------- map ----------
 const map = L.map('map', { preferCanvas: true, zoomControl: false });
@@ -200,43 +249,59 @@ const base = {
   'Satellite': esri('World_Imagery', 'Tiles &copy; Esri &mdash; Source: Esri, Maxar, Earthstar Geographics'),
 };
 base['Dark'].addTo(map);
-L.control.layers(base, null, { position: 'topleft' }).addTo(map);
+map.createPane('ref').style.zIndex = 350;          // overlays sit under the tracks
+const refRenderer = L.canvas({ pane: 'ref', padding: 0.5 });
 const renderer = L.canvas({ padding: 0.5 });
+const overlayLayers = {};
 
 const PLANE_SVG = c => `<svg viewBox="0 0 24 24"><path fill="${c}" stroke="#000" stroke-width=".8"
   d="M12 2c.8 0 1.3.9 1.3 2v5.2l8 4.6v2l-8-2.4v4.9l2.2 1.7v1.6L12 20.7l-3.5.9V20l2.2-1.7v-4.9l-8 2.4v-2l8-4.6V4c0-1.1.5-2 1.3-2z"/></svg>`;
+const GLIDER_SVG = c => `<svg viewBox="0 0 24 24"><path fill="${c}" stroke="#000" stroke-width=".7"
+  d="M12 5c.6 0 .9.6.9 1.3v3.3l10.6.5v1.4l-10.6.8v5.3l2.8.8v1.2l-3.7.4-3.7-.4v-1.2l2.8-.8v-5.3L.5 11.5v-1.4l10.6-.5V6.3c0-.7.3-1.3.9-1.3z"/></svg>`;
 
 // ---------- tracks ----------
-const tracks = DATA.tracks.map((tr, i) => {
-  const pts = tr.pts;
-  // split path into runs of constant altitude band so each run can be one coloured polyline
-  const runs = [];
+// split a path into runs of constant altitude band so each run can be one coloured polyline
+function buildRuns(tr) {
+  const pts = tr.pts, runs = [];
   let start = 0;
   for (let k = 1; k <= pts.length; k++) {
     if (k === pts.length || altBand(pts[k][3]) !== altBand(pts[start][3])) {
-      runs.push({ a: start, b: Math.min(k, pts.length - 1), band: altBand(pts[start][3]),
-                  alt: pts[start][3], line: null });
+      runs.push({ a: start, b: Math.min(k, pts.length - 1), alt: pts[start][3], line: null });
       start = k;
     }
   }
-  return { ...tr, i, pts, runs, visible: true, key: '', marker: null, shown: false,
-           first: pts[0][0], last: pts[pts.length - 1][0], color: hueColor(i) };
+  tr.runs = runs;
+  tr.first = pts[0][0]; tr.last = pts.at(-1)[0];
+}
+const typeOrder = [...new Set(DATA.tracks.map(t => t.ty || '?'))].sort();
+const typeColor = ty => ty && ty !== '?' ? TYPE_PALETTE[typeOrder.indexOf(ty) % TYPE_PALETTE.length] : '#9aa3b5';
+const tracks = DATA.tracks.map((tr, i) => {
+  const t = { ...tr, i, orig: tr.pts, undo: [], visible: true, key: '', marker: null, shown: false,
+              color: hueColor(i), tows: TOWS.filter(w => w.g === i || w.u === i) };
+  buildRuns(t);
+  return t;
 });
 
 const lineLayer = L.layerGroup().addTo(map);
 const markerLayer = L.layerGroup().addTo(map);
 let colorMode = 'alt', trailSec = 0, showLabels = true, following = null;
 
-function runColor(tr, run) { return colorMode === 'alt' ? altColor(run.alt) : tr.color; }
-function markerColor(tr, alt) { return colorMode === 'alt' ? altColor(alt) : tr.color; }
+function trackColor(tr, alt) {
+  return colorMode === 'alt' ? altColor(alt) : colorMode === 'type' ? typeColor(tr.ty) : tr.color;
+}
 
 function ensureMarker(tr) {
   if (tr.marker) return;
-  const icon = L.divIcon({ className: 'plane', html: PLANE_SVG('#fff'), iconSize: [22, 22], iconAnchor: [11, 11] });
+  const icon = L.divIcon({ className: 'plane', html: (tr.gl ? GLIDER_SVG : PLANE_SVG)('#fff'),
+                           iconSize: [22, 22], iconAnchor: [11, 11] });
   tr.marker = L.marker([0, 0], { icon, keyboard: false });
-  tr.marker.bindTooltip(tr.cs || tr.id, { permanent: true, direction: 'right', offset: [10, 0], className: 'cs-label' });
+  tr.marker.bindTooltip(tr.cs || tr.reg || tr.id, { permanent: true, direction: 'right', offset: [10, 0], className: 'cs-label' });
   tr.marker.bindPopup('', { autoPan: false });
   tr.marker.on('click', () => updatePopup(tr));
+}
+function removeLines(tr) {
+  for (const r of tr.runs) if (r.line) { lineLayer.removeLayer(r.line); r.line = null; }
+  tr.key = '';
 }
 
 function stateAt(tr, t) {
@@ -262,8 +327,7 @@ function drawTrack(tr, t) {
 
   // --- trail polylines ---
   if (!tr.visible || hi < 0 || (trailSec && p[hi][0] < loT && !s)) {
-    for (const r of tr.runs) if (r.line) { lineLayer.removeLayer(r.line); r.line = null; }
-    tr.key = '';
+    removeLines(tr);
   } else {
     const head = s && !s.exact ? [s.lat, s.lon] : null;
     const key = `${lo}|${hi}|${colorMode}`;
@@ -282,12 +346,12 @@ function drawTrack(tr, t) {
       if (containsHead) ll.push(head);
       if (ll.length < 2) { if (r.line) { lineLayer.removeLayer(r.line); r.line = null; } continue; }
       if (!r.line) {
-        r.line = L.polyline(ll, { renderer, color: runColor(tr, r), weight: 2.2, opacity: 0.9 });
+        r.line = L.polyline(ll, { renderer, color: trackColor(tr, r.alt), weight: 2.2, opacity: 0.9 });
         r.line.on('click', () => showDetail(tr));
         lineLayer.addLayer(r.line);
       } else {
         r.line.setLatLngs(ll);
-        if (full) r.line.setStyle({ color: runColor(tr, r) });
+        if (full) r.line.setStyle({ color: trackColor(tr, r.alt) });
       }
     }
   }
@@ -295,6 +359,7 @@ function drawTrack(tr, t) {
   // --- marker ---
   if (!s) {
     if (tr.shown) { markerLayer.removeLayer(tr.marker); tr.shown = false; }
+    tr.state = null;
     return null;
   }
   ensureMarker(tr);
@@ -304,7 +369,7 @@ function drawTrack(tr, t) {
   if (el) {
     const svg = el.firstChild;
     svg.style.transform = `rotate(${s.trk ?? 0}deg)`;
-    svg.firstElementChild.setAttribute('fill', markerColor(tr, s.alt));
+    svg.firstElementChild.setAttribute('fill', trackColor(tr, s.alt));
   }
   const tt = tr.marker.getTooltip();
   if (showLabels && !tt.isOpen()) tr.marker.openTooltip(); else if (!showLabels && tt.isOpen()) tr.marker.closeTooltip();
@@ -312,34 +377,31 @@ function drawTrack(tr, t) {
   return s;
 }
 
+// ---------- popups ----------
 const route = tr => `${tr.o || '?'} → ${tr.d || '?'}`;
-const exportBtn = tr => `<button class="exp" data-export="${tr.i}">⤓ Export track CSV</button>`;
+const typeLabel = tr => tr.ty ? `${esc(tr.ty)}${tr.desc ? ` <small>${esc(tr.desc)}</small>` : ''}` : '–';
 function updatePopup(tr) {
   const s = tr.state; if (!s || !tr.marker) return;
   const f = (v, u, d = 0) => v == null ? '–' : `${Number(v).toFixed(d)} ${u}`;
-  const html = `<b>${tr.cs || '(no callsign)'}</b>
-    <table><tr><td>ICAO</td><td>${tr.id}</td></tr>
+  const html = `<b>${esc(tr.cs || '(no callsign)')}</b>
+    <table><tr><td>ICAO</td><td>${tr.id}${tr.reg ? ` · ${esc(tr.reg)}` : ''}</td></tr>
+    <tr><td>Type</td><td>${typeLabel(tr)}</td></tr>
     ${tr.o !== undefined ? `<tr><td>Route</td><td>${route(tr)}</td></tr>` : ''}
-    <tr><td>Altitude</td><td>${f(s.alt, 'ft')}</td></tr>
+    <tr><td>Altitude</td><td>${f(s.alt, 'ft')}${AP && s.alt != null ? ` <small>(${num(s.alt - AP.elev_ft)} AGL)</small>` : ''}</td></tr>
     <tr><td>Speed</td><td>${f(s.spd, 'kt')}</td></tr>
     <tr><td>Heading</td><td>${f(s.trk, '°')}</td></tr>
-    <tr><td>Position</td><td>${s.lat.toFixed(4)}, ${s.lon.toFixed(4)}</td></tr>
-    <tr><td>Fixes</td><td>${tr.pts.length}</td></tr></table>`;
-  // refresh only the live part so the export button isn't replaced mid-click
+    <tr><td>Position</td><td>${s.lat.toFixed(4)}, ${s.lon.toFixed(4)}</td></tr></table>`;
+  // refresh only the live part so the buttons aren't replaced mid-click
   const live = tr.marker.getPopup().getElement()?.querySelector('.live');
   if (live) live.innerHTML = html;
-  else tr.marker.setPopupContent(`<div class="live">${html}</div>${exportBtn(tr)}
-    <button class="exp" data-detail="${tr.i}" style="background:#2c3440">▤ Track details</button>`);
+  else tr.marker.setPopupContent(`<div class="live">${html}</div>
+    <button class="exp" data-detail="${tr.i}">▤ Track details</button>
+    <button class="exp" data-export="${tr.i}" data-fmt="csv" style="background:#2c3440">⤓ Export CSV</button>`);
 }
 
-// ---------- track details panel ----------
-function hav(la1, lo1, la2, lo2) {
-  const r = Math.PI / 180, a = Math.sin((la2 - la1) * r / 2) ** 2 +
-    Math.cos(la1 * r) * Math.cos(la2 * r) * Math.sin((lo2 - lo1) * r / 2) ** 2;
-  return 2 * 3440.065 * Math.asin(Math.sqrt(a));   // nautical miles
-}
+// ---------- statistics ----------
 function trackStats(tr) {
-  const p = tr.pts, n = p.length, ap = DATA.airport;
+  const p = tr.pts, n = p.length;
   let dist = 0, maxGap = 0, maxClimb = null, maxDesc = null, maxFromAp = null;
   for (let k = 1, j = 0; k < n; k++) {
     const dt = p[k][0] - p[k - 1][0];
@@ -354,7 +416,7 @@ function trackStats(tr) {
       if (maxDesc == null || fpm < maxDesc) maxDesc = fpm;
     }
   }
-  if (ap) for (const q of p) maxFromAp = Math.max(maxFromAp ?? 0, hav(ap.lat, ap.lon, q[1], q[2]));
+  if (AP) for (const q of p) maxFromAp = Math.max(maxFromAp ?? 0, hav(AP.lat, AP.lon, q[1], q[2]));
   const col = i => p.map(q => q[i]).filter(v => v != null);
   const alts = col(3), spds = col(4);
   const mean = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
@@ -364,21 +426,35 @@ function trackStats(tr) {
     spdMax: spds.length ? Math.max(...spds) : null, spdAvg: mean(spds),
     gsAvg: dur > 0 ? dist / (dur / 3600) : null };
 }
-const fmtDur = s => { s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60);
-  return h ? `${h} h ${m} min` : m ? `${m} min ${s % 60} s` : `${s} s`; };
-const num = (v, u = '', d = 0) => v == null || isNaN(v) ? '–' :
-  `${Number(v).toLocaleString(undefined, { maximumFractionDigits: d, minimumFractionDigits: d })}${u}`;
 
-let detailTr = null, highlight = null;
-const detailEl = document.getElementById('detail');
-function showDetail(tr) {
+// ---------- track details panel ----------
+let detailTr = null, highlight = null, editing = false, vertexLayer = null, lastCur = -1;
+const detailEl = document.getElementById('detail'), dBody = document.getElementById('dBody');
+const linkTo = i => `<a data-open="${i}">${esc(tracks[i].cs || tracks[i].reg || tracks[i].id)}</a>` +
+                    (tracks[i].ty ? ` <small>(${esc(tracks[i].ty)})</small>` : '');
+
+function towHTML(tr) {
+  return tr.tows.map(w => {
+    const glider = w.g === tr.i;
+    const [rt] = fmtTime(DATA.t0 + w.tr);
+    const alt = `${num(w.alt, ' ft')}${w.agl != null ? ` <small>(${num(w.agl)} AGL)</small>` : ''}`;
+    return `<div class="tow">${glider ? `<b>Towed by</b> ${linkTo(w.u)}` : `<b>Towed</b> ${linkTo(w.g)}`}<br>
+      Released ${rt} at ${alt} after ${fmtDur(w.dur)}
+      · <a data-jump="${w.tr}">jump to release</a></div>`;
+  }).join('');
+}
+
+function showDetail(tr, keepScroll = false) {
+  if (detailTr !== tr) { editing = false; keepScroll = false; }
   detailTr = tr;
   map.closePopup();
-  const p = tr.pts, st = trackStats(tr), ap = DATA.airport;
+  const prevScroll = keepScroll ? dBody.querySelector('.fixwrap')?.scrollTop : 0;
+  const p = tr.pts, st = trackStats(tr);
   const [t1, d1] = fmtTime(DATA.t0 + p[0][0]), [t2, d2] = fmtTime(DATA.t0 + p.at(-1)[0]);
-  document.getElementById('dTitle').innerHTML = `${tr.cs || '(no callsign)'}<small>${tr.id}` +
-    `${tr.o !== undefined ? ' · ' + route(tr) : ''}</small>`;
+  document.getElementById('dTitle').innerHTML = `${esc(tr.cs || tr.reg || '(no callsign)')}<small>${tr.id}` +
+    `${tr.reg && tr.reg !== tr.cs ? ' · ' + esc(tr.reg) : ''}${tr.o !== undefined ? ' · ' + route(tr) : ''}</small>`;
   const rows = [
+    ['Aircraft type', typeLabel(tr) + (tr.gl ? ' <small>· glider</small>' : '')],
     ['Start', `${t1} <small>${d1}</small>`],
     ['End', `${t2}${d2 !== d1 ? ` <small>${d2}</small>` : ''}`],
     ['Duration', fmtDur(st.dur)],
@@ -386,8 +462,8 @@ function showDetail(tr) {
     ['Position fixes', `${st.n} <small>(avg every ${num(st.avgGap, ' s')}, max gap ${fmtDur(st.maxGap)})</small>`],
     ['Altitude min / max', `${num(st.altMin, ' ft')} / ${num(st.altMax, ' ft')}`],
     ['Altitude avg', num(st.altAvg, ' ft')],
-    ...(ap ? [[`Max AGL at ${ap.icao}`, num(st.altMax == null ? null : st.altMax - ap.elev_ft, ' ft')],
-              [`Farthest from ${ap.icao}`, num(st.maxFromAp, ' nm', 1)]] : []),
+    ...(AP ? [[`Max AGL at ${AP.icao}`, num(st.altMax == null ? null : st.altMax - AP.elev_ft, ' ft')],
+              [`Farthest from ${AP.icao}`, num(st.maxFromAp, ' nm', 1)]] : []),
     ['Ground speed max / avg', `${num(st.spdMax, ' kt')} / ${num(st.spdAvg, ' kt')}`],
     ['Avg speed (dist/time)', num(st.gsAvg, ' kt')],
     ['Max climb / descent', `${num(st.maxClimb > 0 ? st.maxClimb : null, ' fpm')} / ` +
@@ -395,48 +471,90 @@ function showDetail(tr) {
     ['Start position', `${p[0][1].toFixed(4)}, ${p[0][2].toFixed(4)}`],
     ['End position', `${p.at(-1)[1].toFixed(4)}, ${p.at(-1)[2].toFixed(4)}`],
   ];
+  const editCols = editing ? '<th></th>' : '';
   const fixRows = p.map((q, k) => `<tr data-k="${k}"><td>${fmtTime(DATA.t0 + q[0])[0]}</td>
-    <td>${q[1].toFixed(4)}</td><td>${q[2].toFixed(4)}</td><td>${num(q[3])}</td><td>${num(q[4])}</td><td>${num(q[5])}</td></tr>`).join('');
-  document.getElementById('dBody').innerHTML = `
+    <td>${q[1].toFixed(4)}</td><td>${q[2].toFixed(4)}</td><td>${num(q[3])}</td><td>${num(q[4])}</td><td>${num(q[5])}</td>
+    ${editing ? `<td><button class="eb" data-ed="before" data-k="${k}" title="Delete all fixes before this one">⇤</button>
+      <button class="eb" data-ed="del" data-k="${k}" title="Delete this fix">✕</button>
+      <button class="eb" data-ed="after" data-k="${k}" title="Delete all fixes after this one">⇥</button></td>` : ''}</tr>`).join('');
+  const edited = tr.pts !== tr.orig;
+  dBody.innerHTML = `
+    <h4>Altitude profile <small>(click or drag to scrub)</small></h4>
+    <div class="chartbox"><canvas id="chart"></canvas><div id="chartInfo"></div></div>
+    ${tr.tows.length ? `<h4>Aerotow</h4>${towHTML(tr)}` : ''}
     <h4>Summary</h4>
     <table class="sum">${rows.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('')}</table>
-    <div class="actions"><button data-act="start">⏮ Play from start</button>
-      <button class="primary" data-export="${tr.i}">⤓ Export CSV</button></div>
-    <h4>Position fixes <small style="text-transform:none;letter-spacing:0">(click to jump)</small></h4>
+    <div class="actions">
+      <button data-act="start">⏮ Play from start</button>
+      <button data-act="edit" class="${editing ? 'primary' : 'edit'}">${editing ? '✓ Done editing' : '✎ Edit track'}</button>
+    </div>
+    ${editing ? `<div class="actions">
+      <button data-act="undo" ${tr.undo.length ? '' : 'disabled'}>↶ Undo</button>
+      <button data-act="reset" ${edited ? '' : 'disabled'}>Reset to original</button></div>
+      <div class="note">Click a point on the map or ✕ in the table to delete it; ⇤ / ⇥ trim the track.
+        Edits are kept in this browser and used by every export.</div>` :
+      edited ? `<div class="note">✎ Edited: ${tr.pts.length} of ${tr.orig.length} original fixes kept.</div>` : ''}
+    <h4>Export this track</h4>
+    <div class="actions">
+      <button class="primary" data-export="${tr.i}" data-fmt="csv">CSV</button>
+      <button data-export="${tr.i}" data-fmt="kml" title="Google Earth: 3-D path with time slider">KML</button>
+      <button data-export="${tr.i}" data-fmt="geojson">GeoJSON</button>
+      <button data-export="${tr.i}" data-fmt="gpx">GPX</button>
+    </div>
+    <h4>Position fixes <small>(click to jump)</small></h4>
     <div class="fixwrap"><table class="fixes"><thead><tr><th>UTC</th><th>Lat</th><th>Lon</th>
-      <th>Alt ft</th><th>Spd kt</th><th>Hdg</th></tr></thead><tbody>${fixRows}</tbody></table></div>`;
+      <th>Alt ft</th><th>Spd kt</th><th>Hdg</th>${editCols}</tr></thead><tbody>${fixRows}</tbody></table></div>`;
   detailEl.classList.add('open');
+  detailEl.classList.toggle('editing', editing);
+  if (keepScroll && prevScroll) dBody.querySelector('.fixwrap').scrollTop = prevScroll;
   tr.visible = true; tr.key = '';
   if (highlight) map.removeLayer(highlight);
   highlight = L.polyline(p.map(q => [q[1], q[2]]), { renderer, color: '#fff', weight: 7, opacity: 0.25,
     interactive: false }).addTo(map);
   highlight.bringToBack();
+  drawVertices();
+  initChart();
   lastCur = -1;
   render();
 }
 function hideDetail() {
-  detailEl.classList.remove('open'); detailTr = null;
+  detailEl.classList.remove('open'); detailTr = null; editing = false;
   if (highlight) { map.removeLayer(highlight); highlight = null; }
+  drawVertices();
 }
 document.getElementById('dClose').onclick = hideDetail;
-document.getElementById('dBody').addEventListener('click', e => {
+dBody.addEventListener('click', e => {
   if (!detailTr) return;
-  if (e.target.closest('[data-act="start"]')) { t = detailTr.first; render(); setPlaying(true); return; }
+  const tr = detailTr, act = e.target.closest('[data-act]')?.dataset.act;
+  if (act === 'start') { t = tr.first; render(); setPlaying(true); return; }
+  if (act === 'edit') { editing = !editing; showDetail(tr, true); return; }
+  if (act === 'undo') { if (tr.undo.length) setPts(tr, tr.undo.pop(), false); return; }
+  if (act === 'reset') { setPts(tr, tr.orig); return; }
+  const ed = e.target.closest('[data-ed]');
+  if (ed) {
+    const k = +ed.dataset.k, p = tr.pts;
+    setPts(tr, ed.dataset.ed === 'del' ? p.filter((_, j) => j !== k)
+             : ed.dataset.ed === 'before' ? p.slice(k) : p.slice(0, k + 1));
+    return;
+  }
+  const open = e.target.closest('[data-open]');
+  if (open) { showDetail(tracks[+open.dataset.open]); return; }
+  const jump = e.target.closest('[data-jump]');
+  if (jump) { setPlaying(false); t = +jump.dataset.jump; render(); return; }
   const row = e.target.closest('tr[data-k]');
-  if (row) { setPlaying(false); t = detailTr.pts[+row.dataset.k][0]; render(); }
+  if (row) { setPlaying(false); t = tr.pts[+row.dataset.k][0]; render(); }
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') hideDetail(); });
 L.DomEvent.disableScrollPropagation(detailEl); L.DomEvent.disableClickPropagation(detailEl);
 
 // keep the fix matching the playback time highlighted
-let lastCur = -1;
 function syncDetail() {
   if (!detailTr) return;
+  drawChart();
   const k = upper(detailTr.pts, t);
   if (k === lastCur) return;
-  const body = document.getElementById('dBody');
-  body.querySelector('tr.cur')?.classList.remove('cur');
-  const row = k >= 0 ? body.querySelector(`tr[data-k="${k}"]`) : null;
+  dBody.querySelector('tr.cur')?.classList.remove('cur');
+  const row = k >= 0 ? dBody.querySelector(`tr[data-k="${k}"]`) : null;
   if (row) {
     row.classList.add('cur');
     const wrap = row.closest('.fixwrap');
@@ -446,36 +564,260 @@ function syncDetail() {
   lastCur = k;
 }
 
-// ---------- CSV export ----------
-function trackCSV(tr) {
-  const head = ['time_utc', 'unix_time', 'icao24', 'callsign', 'lat', 'lon', 'alt_ft', 'speed_kt', 'track_deg'];
-  if (tr.o !== undefined) head.push('origin', 'dest');
-  const v = x => x == null ? '' : x;
-  const lines = [head.join(',')];
-  for (const [dt, lat, lon, alt, spd, trk] of tr.pts) {
-    const t = DATA.t0 + dt;
-    const row = [new Date(t * 1000).toISOString(), t, tr.id, tr.cs, lat, lon, v(alt), v(spd), v(trk)];
-    if (tr.o !== undefined) row.push(tr.o, tr.d);
-    lines.push(row.join(','));
-  }
-  return lines.join('\n') + '\n';
+// ---------- altitude chart ----------
+const CH = { L: 44, R: 8, T: 8, B: 18 };
+let chartGeom = null, chartHover = null;
+function initChart() {
+  const cv = document.getElementById('chart');
+  const seek = ev => {
+    if (!chartGeom) return;
+    const r = cv.getBoundingClientRect(), x = ev.clientX - r.left;
+    setPlaying(false);
+    t = Math.min(chartGeom.t1, Math.max(chartGeom.t0, chartGeom.tAt(x)));
+    render();
+  };
+  cv.addEventListener('pointerdown', ev => { cv.setPointerCapture(ev.pointerId); seek(ev); });
+  cv.addEventListener('pointermove', ev => {
+    const r = cv.getBoundingClientRect();
+    chartHover = ev.clientX - r.left;
+    if (ev.buttons & 1) seek(ev); else drawChart();
+  });
+  cv.addEventListener('pointerleave', () => { chartHover = null; drawChart(); });
 }
-function exportTrack(tr) {
-  const d = new Date((DATA.t0 + tr.pts[0][0]) * 1000);
-  const stamp = d.toISOString().slice(0, 16).replace(/[-:]/g, '').replace('T', '_');
-  const name = `${(tr.cs || tr.id).replace(/[^\w-]/g, '')}_${tr.id}_${stamp}.csv`;
-  const url = URL.createObjectURL(new Blob([trackCSV(tr)], { type: 'text/csv' }));
+function drawChart() {
+  const cv = document.getElementById('chart'), info = document.getElementById('chartInfo');
+  if (!cv || !detailTr) return;
+  const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+  if (cv.width !== Math.round(W * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  const ctx = cv.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  const tr = detailTr, p = tr.pts.filter(q => q[3] != null);
+  ctx.font = '10px -apple-system, sans-serif';
+  if (p.length < 2) { ctx.fillStyle = '#8b93a3'; ctx.fillText('No altitude data', CH.L, H / 2); chartGeom = null; return; }
+  const t0 = tr.first, t1 = Math.max(tr.last, t0 + 1);
+  let a0 = Math.min(...p.map(q => q[3])), a1 = Math.max(...p.map(q => q[3]));
+  if (AP) { a0 = Math.min(a0, AP.elev_ft); a1 = Math.max(a1, AP.elev_ft); }
+  const padA = Math.max(100, (a1 - a0) * 0.08); a0 -= padA; a1 += padA;
+  const pw = W - CH.L - CH.R, ph = H - CH.T - CH.B;
+  const x = tt => CH.L + (tt - t0) / (t1 - t0) * pw, y = a => CH.T + (1 - (a - a0) / (a1 - a0)) * ph;
+  chartGeom = { t0, t1, tAt: px => t0 + (px - CH.L) / pw * (t1 - t0) };
+
+  // grid + labels
+  const step = [100, 200, 500, 1000, 2000, 5000, 10000].find(s => (a1 - a0) / s <= 5) || 20000;
+  ctx.strokeStyle = 'rgba(255,255,255,.08)'; ctx.fillStyle = '#8b93a3'; ctx.lineWidth = 1;
+  ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+  for (let a = Math.ceil(a0 / step) * step; a <= a1; a += step) {
+    ctx.beginPath(); ctx.moveTo(CH.L, y(a)); ctx.lineTo(W - CH.R, y(a)); ctx.stroke();
+    ctx.fillText(a >= 10000 ? `${(a / 1000).toFixed(a % 1000 ? 1 : 0)}k` : a.toLocaleString(), CH.L - 4, y(a));
+  }
+  ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left';
+  ctx.fillText(fmtTime(DATA.t0 + t0)[0].slice(0, 5), CH.L, H - 4);
+  ctx.textAlign = 'right'; ctx.fillText(fmtTime(DATA.t0 + t1)[0].slice(0, 5), W - CH.R, H - 4);
+  if (AP) {   // field elevation
+    ctx.setLineDash([4, 3]); ctx.strokeStyle = 'rgba(255,59,107,.7)';
+    ctx.beginPath(); ctx.moveTo(CH.L, y(AP.elev_ft)); ctx.lineTo(W - CH.R, y(AP.elev_ft)); ctx.stroke();
+    ctx.setLineDash([]); ctx.fillStyle = 'rgba(255,59,107,.9)'; ctx.textAlign = 'left';
+    ctx.fillText(`${AP.icao} elev`, CH.L + 3, y(AP.elev_ft) - 3);
+  }
+  // area + altitude-coloured line, broken at data gaps
+  ctx.fillStyle = 'rgba(77,163,255,.10)';
+  ctx.beginPath(); ctx.moveTo(x(p[0][0]), y(a0));
+  for (const q of p) ctx.lineTo(x(q[0]), y(q[3]));
+  ctx.lineTo(x(p.at(-1)[0]), y(a0)); ctx.closePath(); ctx.fill();
+  ctx.lineWidth = 1.8;
+  for (let k = 1; k < p.length; k++) {
+    if (p[k][0] - p[k - 1][0] > GAP) continue;
+    ctx.strokeStyle = trackColor(tr, p[k][3]);
+    ctx.beginPath(); ctx.moveTo(x(p[k - 1][0]), y(p[k - 1][3])); ctx.lineTo(x(p[k][0]), y(p[k][3])); ctx.stroke();
+  }
+  // tow: shade the tow, mark the release
+  for (const w of tr.tows) {
+    ctx.fillStyle = 'rgba(255,212,0,.12)';
+    ctx.fillRect(x(w.ts), CH.T, x(w.tr) - x(w.ts), ph);
+    ctx.strokeStyle = '#ffd400'; ctx.setLineDash([3, 3]);
+    ctx.beginPath(); ctx.moveTo(x(w.tr), CH.T); ctx.lineTo(x(w.tr), CH.T + ph); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = '#ffd400'; ctx.textAlign = 'left'; ctx.fillText('release', x(w.tr) + 3, CH.T + 9);
+  }
+  // playhead
+  if (t >= t0 && t <= t1) {
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(x(t), CH.T); ctx.lineTo(x(t), CH.T + ph); ctx.stroke();
+    const s = stateAt(tr, t);
+    if (s && s.alt != null) { ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x(t), y(s.alt), 3.5, 0, 7); ctx.fill(); }
+  }
+  // hover readout
+  const ht = chartHover != null ? chartGeom.tAt(chartHover) : null;
+  const s = ht != null && ht >= t0 && ht <= t1 ? stateAt(tr, ht) : null;
+  info.textContent = s ? `${fmtTime(DATA.t0 + ht)[0]} · ${num(s.alt, ' ft')}${AP && s.alt != null ?
+    ` (${num(s.alt - AP.elev_ft)} AGL)` : ''}` : '';
+}
+
+// ---------- editing ----------
+const EDIT_KEY = `adsb-edits:${document.title}:${DATA.t0}`;
+function saveEdits() {
+  const edits = {};
+  for (const tr of tracks) if (tr.pts !== tr.orig) edits[tr.fid] = tr.pts;
+  try { localStorage.setItem(EDIT_KEY, JSON.stringify(edits)); } catch (e) { /* storage unavailable */ }
+}
+function loadEdits() {
+  let edits = {};
+  try { edits = JSON.parse(localStorage.getItem(EDIT_KEY) || '{}'); } catch (e) { return; }
+  for (const tr of tracks) if (edits[tr.fid]?.length >= 2) { tr.pts = edits[tr.fid]; buildRuns(tr); }
+}
+function setPts(tr, pts, pushUndo = true) {
+  if (pts.length < 2) { alert('A track needs at least 2 fixes.'); return; }
+  if (pushUndo) tr.undo.push(tr.pts);
+  removeLines(tr);
+  tr.pts = pts;
+  buildRuns(tr);
+  saveEdits();
+  buildList();
+  showDetail(tr, true);
+}
+function drawVertices() {
+  if (vertexLayer) { map.removeLayer(vertexLayer); vertexLayer = null; }
+  if (!editing || !detailTr) return;
+  const tr = detailTr;
+  vertexLayer = L.layerGroup(tr.pts.map((q, k) => L.circleMarker([q[1], q[2]], {
+    renderer, radius: 4, color: '#ff9f43', weight: 1.5, fillColor: '#1b2028', fillOpacity: 1 })
+    .bindTooltip(`${fmtTime(DATA.t0 + q[0])[0]} · ${num(q[3], ' ft')} — click to delete`, { direction: 'top' })
+    .on('click', () => setPts(tr, tr.pts.filter((_, j) => j !== k))))).addTo(map);
+}
+
+// ---------- export ----------
+const COLS = ['time_utc', 'unix_time', 'flight_id', 'icao24', 'callsign', 'reg', 'type', 'lat', 'lon',
+              'alt_ft', 'speed_kt', 'track_deg', 'origin', 'dest', 'desc'];
+const csvCell = v => v == null ? '' : /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : v;
+const xml = s => String(s ?? '').replace(/[<>&'"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', "'": '&apos;', '"': '&quot;' }[c]));
+const nameOf = tr => tr.cs || tr.reg || tr.id;
+function hexColor(tr) {   // the colour the track is drawn in, for KML styles
+  const c = document.createElement('canvas').getContext('2d');
+  c.fillStyle = colorMode === 'alt' ? tr.color : trackColor(tr); return c.fillStyle;   // -> #rrggbb
+}
+const EXPORTERS = {
+  csv: { mime: 'text/csv', build: trs => [COLS.join(','), ...trs.flatMap(tr => tr.pts.map(q =>
+      [isoTime(q[0]), DATA.t0 + q[0], tr.fid, tr.id, tr.cs, tr.reg, tr.ty, q[1], q[2], q[3], q[4], q[5],
+       tr.o, tr.d, tr.desc].map(csvCell).join(',')))].join('\n') + '\n' },
+  geojson: { mime: 'application/geo+json', build: trs => JSON.stringify({ type: 'FeatureCollection', features: trs.map(tr => ({
+      type: 'Feature',
+      properties: { name: nameOf(tr), icao24: tr.id, callsign: tr.cs, registration: tr.reg, type: tr.ty,
+                    description: tr.desc, origin: tr.o, destination: tr.d, altitude_units: 'm (pressure altitude)',
+                    coordTimes: tr.pts.map(q => isoTime(q[0])), speed_kt: tr.pts.map(q => q[4]),
+                    track_deg: tr.pts.map(q => q[5]) },
+      geometry: { type: 'LineString', coordinates: tr.pts.map(q => q[3] == null ? [q[2], q[1]] :
+                    [q[2], q[1], Math.round(q[3] * FT_TO_M * 10) / 10]) } })) }, null, 1) },
+  gpx: { mime: 'application/gpx+xml', build: trs => `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="adsb-playback" xmlns="http://www.topografix.com/GPX/1/1">
+${trs.map(tr => `<trk><name>${xml(nameOf(tr))}</name><desc>${xml([tr.id, tr.reg, tr.ty, tr.o !== undefined ? route(tr) : ''].filter(Boolean).join(' · '))}</desc><trkseg>
+${tr.pts.map(q => `<trkpt lat="${q[1]}" lon="${q[2]}">${q[3] != null ? `<ele>${(q[3] * FT_TO_M).toFixed(1)}</ele>` : ''}<time>${isoTime(q[0])}</time></trkpt>`).join('\n')}
+</trkseg></trk>`).join('\n')}
+</gpx>
+` },
+  kml: { mime: 'application/vnd.google-earth.kml+xml', build: trs => `<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2" xmlns:gx="http://www.google.com/kml/ext/2.2">
+<Document><name>${xml(document.title)}</name>
+${trs.map(tr => { const h = hexColor(tr).slice(1);
+  return `<Style id="s${tr.i}"><LineStyle><color>ff${h.slice(4, 6)}${h.slice(2, 4)}${h.slice(0, 2)}</color><width>3</width></LineStyle>
+<PolyStyle><color>40${h.slice(4, 6)}${h.slice(2, 4)}${h.slice(0, 2)}</color></PolyStyle><IconStyle><scale>0.6</scale></IconStyle></Style>
+<Placemark><name>${xml(nameOf(tr))}</name>
+<description>${xml([tr.id, tr.reg, tr.ty, tr.desc, tr.o !== undefined ? route(tr) : ''].filter(Boolean).join(' · '))}. Altitudes are pressure altitude.</description>
+<styleUrl>#s${tr.i}</styleUrl>
+<gx:Track><altitudeMode>absolute</altitudeMode><extrude>1</extrude>
+${tr.pts.map(q => `<when>${isoTime(q[0])}</when>`).join('\n')}
+${tr.pts.map(q => `<gx:coord>${q[2]} ${q[1]} ${q[3] != null ? (q[3] * FT_TO_M).toFixed(1) : 0}</gx:coord>`).join('\n')}
+</gx:Track></Placemark>`; }).join('\n')}
+</Document></kml>
+` },
+};
+function download(name, text, mime) {
+  const url = URL.createObjectURL(new Blob([text], { type: mime }));
   const a = Object.assign(document.createElement('a'), { href: url, download: name });
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+function exportTracks(trs, fmt) {
+  if (!trs.length) { alert('No visible tracks to export.'); return; }
+  const ex = EXPORTERS[fmt], ext = fmt === 'geojson' ? 'geojson' : fmt;
+  const stamp = isoTime(Math.min(...trs.map(tr => tr.first))).slice(0, 16).replace(/[-:]/g, '').replace('T', '_');
+  const name = trs.length === 1
+    ? `${nameOf(trs[0]).replace(/[^\w-]/g, '')}_${trs[0].id}_${stamp}.${ext}`
+    : `${document.title.replace(/[^\w-]+/g, '_')}_${trs.length}tracks_${stamp}.${ext}`;
+  download(name, ex.build(trs), ex.mime);
+}
 // capture phase: Leaflet stops click propagation out of popups, and list rows have their own click
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-export]');
-  if (b) { e.stopPropagation(); e.preventDefault(); exportTrack(tracks[+b.dataset.export]); }
+  if (b) { e.stopPropagation(); e.preventDefault(); exportTracks([tracks[+b.dataset.export]], b.dataset.fmt || 'csv'); }
   const d = e.target.closest('[data-detail]');
   if (d) { e.stopPropagation(); showDetail(tracks[+d.dataset.detail]); }
 }, true);
+document.getElementById('expAll').onchange = e => {
+  if (e.target.value) exportTracks(tracks.filter(tr => tr.visible && tr.listed !== false), e.target.value);
+  e.target.value = '';
+};
+
+// ---------- overlays: runways, range rings, airspace, tow releases ----------
+const towLayer = L.layerGroup().addTo(map);
+const towMarkers = TOWS.map(w => L.circleMarker([w.lat, w.lon], {
+    renderer, radius: 6, color: '#ffd400', weight: 2.5, fillColor: '#1b2028', fillOpacity: 1 })
+  .bindTooltip(() => `<b>${esc(nameOf(tracks[w.g]))}</b> released from ${esc(nameOf(tracks[w.u]))}<br>` +
+    `${fmtTime(DATA.t0 + w.tr)[0]} · ${num(w.alt, ' ft')}${w.agl != null ? ` (${num(w.agl)} AGL)` : ''}`, { direction: 'top' })
+  .on('click', () => showDetail(tracks[w.g])));
+overlayLayers['Tow releases'] = towLayer;
+if (DATA.overlays) {
+  const ov = DATA.overlays;
+  if (ov.airspace) {
+    const style = f => {
+      const c = f.properties.CLASS, e = f.properties.LOCAL_TYPE || '';
+      return { renderer: refRenderer, interactive: false, weight: c === 'B' ? 2 : 1.5,
+               color: c === 'B' || c === 'D' ? '#4d8dff' : '#d16bff', dashArray: c === 'D' || e.startsWith('CLASS_E') ? '6 4' : null,
+               fillOpacity: c === 'B' || c === 'C' ? 0.06 : 0.03 };
+    };
+    overlayLayers['Airspace (B/C/D/E)'] = L.geoJSON(ov.airspace, { style }).addTo(map);
+  }
+  if (AP && ov.rings?.length) {
+    const g = L.layerGroup(ov.rings.flatMap(nm => [
+      L.circle([AP.lat, AP.lon], { renderer: refRenderer, radius: nm * 1852, interactive: false,
+        color: 'rgba(255,255,255,.35)', weight: 1, dashArray: '2 6', fill: false }),
+      L.marker([AP.lat + nm / 60, AP.lon], { opacity: 0, interactive: false, keyboard: false,
+        icon: L.divIcon({ className: '', iconSize: [1, 1] }) })
+        .bindTooltip(`${nm} nm`, { permanent: true, direction: 'center', className: 'ref-label' }),
+    ])).addTo(map);
+    overlayLayers['Range rings'] = g;
+  }
+  if (ov.runways?.length) {
+    overlayLayers['Runways'] = L.layerGroup(ov.runways.flatMap(r => [
+      L.polyline(r.ends, { renderer: refRenderer, color: '#fff', weight: 5, opacity: 0.8, interactive: false }),
+      L.polyline(r.ends, { renderer: refRenderer, color: '#555', weight: 1, opacity: 0.9, dashArray: '4 4', interactive: false }),
+    ])).addTo(map);
+  }
+}
+L.control.layers(base, overlayLayers, { position: 'topleft' }).addTo(map);
+function drawTows() {
+  for (let k = 0; k < TOWS.length; k++) {
+    const w = TOWS[k], m = towMarkers[k], show = tracks[w.g].visible && t >= w.tr;
+    if (show && !towLayer.hasLayer(m)) towLayer.addLayer(m);
+    else if (!show && towLayer.hasLayer(m)) towLayer.removeLayer(m);
+  }
+}
+
+// ---------- legend ----------
+const legend = document.getElementById('legend');
+function drawLegend() {
+  if (colorMode === 'alt') {
+    legend.style.display = '';
+    legend.innerHTML = `<div>Altitude (ft)</div>
+      <div class="ramp" style="background:linear-gradient(to right, ${ALT_STOPS.map(([a, c]) => `${rgb(c)} ${a / 400}%`).join(',')})"></div>
+      <div class="ticks"><span>0</span><span>10k</span><span>20k</span><span>30k</span><span>40k+</span></div>`;
+  } else if (colorMode === 'type') {
+    legend.style.display = '';
+    const counts = {};
+    for (const tr of tracks) counts[tr.ty || '?'] = (counts[tr.ty || '?'] || 0) + 1;
+    legend.innerHTML = `<div>Aircraft type</div>` + typeOrder.map(ty => `<div class="key"><i style="background:${typeColor(ty)}"></i>
+      ${ty === '?' ? 'unknown' : esc(ty)} <small>${counts[ty]}</small></div>`).join('');
+  } else legend.style.display = 'none';
+}
 
 // ---------- playback ----------
 const slider = document.getElementById('slider'), playBtn = document.getElementById('play');
@@ -484,11 +826,11 @@ slider.max = DATA.duration;
 let t = 0, playing = false, lastFrame = 0, speed = 30, lastPopup = 0;
 
 function render() {
-  const abs = DATA.t0 + t;
   let active = 0;
   for (const tr of tracks) if (drawTrack(tr, t)) active++;
+  drawTows();
   slider.value = t;
-  const [hms, date] = fmtTime(abs);
+  const [hms, date] = fmtTime(DATA.t0 + t);
   clock.innerHTML = `${hms}<small>${date}</small>`;
   countEl.textContent = `${active} airborne / ${tracks.length} total`;
   syncDetail();
@@ -523,12 +865,11 @@ document.getElementById('speed').onchange = e => speed = +e.target.value;
 document.getElementById('trail').onchange = e => { trailSec = +e.target.value; render(); };
 document.getElementById('color').onchange = e => {
   colorMode = e.target.value;
-  document.getElementById('legend').style.display = colorMode === 'alt' ? '' : 'none';
-  buildList(); render();
+  drawLegend(); buildList(); render();
 };
 document.getElementById('labels').onchange = e => { showLabels = e.target.checked; render(); };
 document.addEventListener('keydown', e => {
-  if (e.target.tagName === 'INPUT' && e.target.type !== 'range') return;
+  if (e.target.tagName === 'INPUT' && e.target.type !== 'range' || e.target.tagName === 'SELECT') return;
   if (e.code === 'Space') { e.preventDefault(); setPlaying(!playing); }
   else if (e.code === 'ArrowRight') { t = Math.min(DATA.duration, t + (e.shiftKey ? 60 : 10)); render(); }
   else if (e.code === 'ArrowLeft') { t = Math.max(0, t - (e.shiftKey ? 60 : 10)); render(); }
@@ -536,18 +877,26 @@ document.addEventListener('keydown', e => {
 map.on('dragstart', () => { following = null; refreshList(); });
 
 // ---------- aircraft list ----------
-const list = document.getElementById('list'), filterEl = document.getElementById('filter');
+const list = document.getElementById('list'), filterEl = document.getElementById('filter'),
+      kindEl = document.getElementById('kind');
+function matchesKind(tr) {
+  const k = kindEl.value;
+  return k === 'all' || (k === 'glider' && tr.gl) || (k === 'powered' && !tr.gl) || (k === 'tow' && tr.tows.length);
+}
 function buildList() {
   const q = filterEl.value.trim().toLowerCase();
   list.innerHTML = '';
   for (const tr of [...tracks].sort((a, b) => (a.cs || a.id).localeCompare(b.cs || b.id) || a.first - b.first)) {
-    if (q && !(tr.cs.toLowerCase().includes(q) || tr.id.includes(q) || route(tr).toLowerCase().includes(q))) continue;
+    const hay = [tr.cs, tr.id, tr.reg, tr.ty, tr.desc, tr.o !== undefined ? route(tr) : ''].join(' ').toLowerCase();
+    tr.listed = (!q || hay.includes(q)) && matchesKind(tr);
+    if (!tr.listed) continue;
     const row = document.createElement('div');
     row.className = 'ac';
-    const sw = colorMode === 'alt' ? altColor(tr.pts[Math.floor(tr.pts.length / 2)][3]) : tr.color;
+    const sw = trackColor(tr, tr.pts[Math.floor(tr.pts.length / 2)][3]);
     row.innerHTML = `<input type="checkbox" ${tr.visible ? 'checked' : ''}><span class="sw" style="background:${sw}"></span>
-      <span class="cs">${tr.cs || '—'}</span><span class="hx">${tr.o !== undefined ? route(tr) : tr.id}</span>
-      <span class="dl" data-export="${tr.i}" title="Export this track as CSV">⤓</span>`;
+      <span class="cs">${esc(tr.cs || tr.reg || '—')}</span><span class="ty">${esc(tr.ty || '')}</span>
+      <span class="hx">${tr.o !== undefined ? route(tr) : tr.id}</span>${tr.pts !== tr.orig ? '<span class="ed" title="edited">✎</span>' : ''}
+      <span class="dl" data-export="${tr.i}" data-fmt="csv" title="Export this track as CSV">⤓</span>`;
     row.querySelector('input').onclick = e => { e.stopPropagation(); tr.visible = e.target.checked; tr.key = ''; render(); };
     row.onclick = () => {
       following = following === tr ? null : tr;
@@ -571,17 +920,22 @@ function refreshList() {
   }
 }
 filterEl.oninput = buildList;
-document.getElementById('all').onclick = () => { tracks.forEach(tr => { tr.visible = true; tr.key = ''; }); buildList(); render(); };
+kindEl.onchange = () => {   // the kind filter also hides non-matching aircraft on the map
+  for (const tr of tracks) { tr.visible = matchesKind(tr); tr.key = ''; }
+  buildList(); render();
+};
+document.getElementById('all').onclick = () => { tracks.forEach(tr => { tr.visible = tr.listed !== false; tr.key = ''; }); buildList(); render(); };
 document.getElementById('none').onclick = () => { tracks.forEach(tr => { tr.visible = false; tr.key = ''; }); buildList(); render(); };
+L.DomEvent.disableScrollPropagation(document.getElementById('side'));
 
 // ---------- init ----------
+loadEdits();
 const bounds = L.latLngBounds(tracks.flatMap(tr => [[tr.pts[0][1], tr.pts[0][2]],
   ...tr.pts.filter((_, k) => k % 10 === 0).map(q => [q[1], q[2]]), [tr.pts.at(-1)[1], tr.pts.at(-1)[2]]]));
-if (DATA.airport) {
-  const ap = DATA.airport;
-  L.circleMarker([ap.lat, ap.lon], { radius: 7, color: '#fff', weight: 2, fillColor: '#ff3b6b', fillOpacity: 1 })
-    .bindTooltip(`${ap.icao} · ${ap.name}`, { direction: 'top', offset: [0, -6] }).addTo(map);
-  map.setView([ap.lat, ap.lon], 11);   // airfield-centred; zoom out to see where flights went
+if (AP) {
+  L.circleMarker([AP.lat, AP.lon], { radius: 7, color: '#fff', weight: 2, fillColor: '#ff3b6b', fillOpacity: 1 })
+    .bindTooltip(`${AP.icao} · ${esc(AP.name)} · ${num(AP.elev_ft)} ft`, { direction: 'top', offset: [0, -6] }).addTo(map);
+  map.setView([AP.lat, AP.lon], 11);   // airfield-centred; zoom out to see where flights went
 } else {
   map.fitBounds(bounds, { padding: [30, 30] });
 }
@@ -589,6 +943,7 @@ const speedSel = document.getElementById('speed');
 speed = [...speedSel.options].map(o => +o.value).reduce((best, v) =>
   Math.abs(Math.log(DATA.duration / 90 / v)) < Math.abs(Math.log(DATA.duration / 90 / best)) ? v : best);
 speedSel.value = speed;
+drawLegend();
 buildList();
 render();
 </script>
