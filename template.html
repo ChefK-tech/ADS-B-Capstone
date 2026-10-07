@@ -1,0 +1,596 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<style>
+  :root {
+    --panel: rgba(20, 24, 31, 0.92);
+    --text: #e6e9ef;
+    --muted: #8b93a3;
+    --accent: #4da3ff;
+    --border: rgba(255, 255, 255, 0.10);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #111; color: var(--text);
+    font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  #map { position: absolute; inset: 0; }
+  .panel { position: absolute; z-index: 1000; background: var(--panel); border: 1px solid var(--border);
+    border-radius: 10px; box-shadow: 0 4px 18px rgba(0,0,0,.35); backdrop-filter: blur(6px); }
+
+  /* Playback bar */
+  #bar { left: 50%; transform: translateX(-50%); bottom: 18px; width: min(900px, calc(100% - 32px));
+    padding: 10px 14px; display: grid; grid-template-columns: auto 1fr auto; gap: 6px 12px; align-items: center; }
+  #play { width: 38px; height: 38px; border-radius: 50%; border: 0; background: var(--accent); color: #fff;
+    font-size: 16px; cursor: pointer; }
+  #play:hover { filter: brightness(1.1); }
+  #slider { width: 100%; accent-color: var(--accent); }
+  #clock { font-variant-numeric: tabular-nums; font-size: 15px; font-weight: 600; text-align: right; min-width: 92px; }
+  #clock small { display: block; font-size: 11px; font-weight: 400; color: var(--muted); }
+  #opts { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--muted); }
+  #opts label { display: inline-flex; align-items: center; gap: 5px; }
+  select { background: #222831; color: var(--text); border: 1px solid var(--border); border-radius: 5px; padding: 2px 4px; }
+  #count { margin-left: auto; }
+
+  /* Aircraft list */
+  #side { top: 12px; right: 12px; width: 230px; max-height: calc(100% - 180px); display: flex; flex-direction: column; }
+  #side header { padding: 8px 10px; border-bottom: 1px solid var(--border); display: flex; gap: 6px; align-items: center; }
+  #side header strong { flex: 1; }
+  #side header button { background: none; border: 1px solid var(--border); color: var(--muted); border-radius: 4px;
+    font-size: 11px; cursor: pointer; padding: 1px 6px; }
+  #filter { margin: 6px 10px; padding: 4px 6px; background: #222831; color: var(--text);
+    border: 1px solid var(--border); border-radius: 5px; }
+  #list { overflow-y: auto; padding: 2px 0 6px; }
+  .ac { display: flex; align-items: center; gap: 6px; padding: 2px 10px; cursor: pointer; white-space: nowrap; }
+  .ac:hover { background: rgba(255,255,255,.06); }
+  .ac.inactive { opacity: .45; }
+  .ac.following { background: rgba(77,163,255,.18); }
+  .ac .sw { width: 10px; height: 10px; border-radius: 2px; flex: none; }
+  .ac .cs { font-weight: 600; min-width: 64px; }
+  .ac .hx { color: var(--muted); font-family: ui-monospace, Menlo, monospace; font-size: 11px; }
+
+  /* Legend */
+  #legend { left: 12px; bottom: 18px; padding: 8px 10px; width: 170px; }
+  #legend .ramp { height: 10px; border-radius: 3px; margin: 4px 0 2px; }
+  #legend .ticks { display: flex; justify-content: space-between; color: var(--muted); font-size: 10px; }
+
+  /* Aircraft markers */
+  .plane { width: 22px; height: 22px; }
+  .plane svg { width: 22px; height: 22px; filter: drop-shadow(0 0 1.5px rgba(0,0,0,.9)); transition: none; }
+  .leaflet-tooltip.cs-label { background: rgba(20,24,31,.8); color: #fff; border: 0; box-shadow: none;
+    padding: 0 4px; font-size: 11px; font-weight: 600; }
+  .leaflet-tooltip.cs-label::before { display: none; }
+  .leaflet-popup-content { font-size: 12px; margin: 10px 12px; }
+  .ac .dl { margin-left: auto; color: var(--muted); padding: 0 2px; border-radius: 3px; }
+  .ac .dl:hover { color: var(--text); background: rgba(255,255,255,.12); }
+  .leaflet-popup-content .exp { margin-top: 6px; width: 100%; padding: 4px 8px; border: 0; border-radius: 5px;
+    background: #4da3ff; color: #fff; font-weight: 600; cursor: pointer; }
+  .leaflet-interactive { cursor: pointer; }
+  .leaflet-popup-content table td:first-child { color: #666; padding-right: 10px; }
+
+  /* Track details panel */
+  #detail { top: 12px; left: 56px; width: 330px; max-height: calc(100% - 150px); display: none; flex-direction: column; }
+  #detail.open { display: flex; }
+  #detail header { padding: 8px 10px; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 8px; }
+  #detail header .ttl { flex: 1; font-weight: 700; font-size: 14px; }
+  #detail header .ttl small { display: block; font-weight: 400; font-size: 11px; color: var(--muted); }
+  #detail header button { background: none; border: 0; color: var(--muted); font-size: 18px; cursor: pointer; line-height: 1; }
+  #detail .body { overflow-y: auto; padding: 4px 10px 10px; }
+  #detail h4 { margin: 10px 0 4px; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+  #detail table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  #detail .sum td { padding: 2px 0; border-bottom: 1px solid var(--border); }
+  #detail .sum td:first-child { color: var(--muted); width: 45%; }
+  #detail .fixes { font-size: 11px; }
+  #detail .fixes th { position: sticky; top: 0; background: #1b2028; color: var(--muted); font-weight: 600;
+    text-align: right; padding: 3px 4px; }
+  #detail .fixes td { text-align: right; padding: 1px 4px; cursor: pointer; }
+  #detail .fixes th:first-child, #detail .fixes td:first-child { text-align: left; }
+  #detail .fixes tr:hover td { background: rgba(255,255,255,.07); }
+  #detail .fixes tr.cur td { background: rgba(77,163,255,.25); }
+  #detail .fixwrap { max-height: 260px; overflow-y: auto; border: 1px solid var(--border); border-radius: 6px; }
+  #detail .actions { display: flex; gap: 6px; margin-top: 8px; }
+  #detail .actions button { flex: 1; padding: 5px; border: 1px solid var(--border); border-radius: 5px;
+    background: #222831; color: var(--text); cursor: pointer; font-weight: 600; }
+  #detail .actions button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+  @media (max-width: 700px) {
+    #detail { left: 8px; right: 8px; width: auto; max-height: 55%; }
+    #side { width: 170px; max-height: 40%; }
+    #legend { display: none; }
+    #bar { bottom: 8px; }
+  }
+</style>
+</head>
+<body>
+<div id="map"></div>
+
+<div id="side" class="panel">
+  <header><strong>Aircraft</strong><button id="all">all</button><button id="none">none</button></header>
+  <input id="filter" placeholder="Filter callsign / hex">
+  <div id="list"></div>
+</div>
+
+<div id="detail" class="panel">
+  <header><div class="ttl" id="dTitle"></div><button id="dClose" title="Close (Esc)">×</button></header>
+  <div class="body" id="dBody"></div>
+</div>
+
+<div id="legend" class="panel">
+  <div>Altitude (ft)</div>
+  <div class="ramp" id="ramp"></div>
+  <div class="ticks"><span>0</span><span>10k</span><span>20k</span><span>30k</span><span>40k+</span></div>
+</div>
+
+<div id="bar" class="panel">
+  <button id="play" title="Play/pause (space)">▶</button>
+  <input id="slider" type="range" min="0" step="1" value="0">
+  <div id="clock">--:--:--<small>----</small></div>
+  <div id="opts">
+    <label>Speed
+      <select id="speed">
+        <option value="1">1×</option><option value="10">10×</option><option value="30" selected>30×</option>
+        <option value="60">60×</option><option value="300">300×</option><option value="1200">1200×</option>
+      </select></label>
+    <label>Trail
+      <select id="trail">
+        <option value="0" selected>Full</option><option value="60">1 min</option><option value="300">5 min</option>
+        <option value="900">15 min</option><option value="3600">1 h</option>
+      </select></label>
+    <label>Color
+      <select id="color"><option value="alt" selected>Altitude</option><option value="ac">Aircraft</option></select></label>
+    <label><input type="checkbox" id="labels" checked> Labels</label>
+    <label><input type="checkbox" id="loop"> Loop</label>
+    <span id="count"></span>
+  </div>
+</div>
+
+<script>
+const DATA = /*__DATA__*/null;
+// DATA = { t0, duration, tracks: [{ id, cs, pts: [[dt, lat, lon, alt, spd, trk], ...] }] }
+
+// ---------- helpers ----------
+const ALT_STOPS = [[0, [255, 85, 0]], [5000, [255, 170, 0]], [10000, [230, 230, 0]], [20000, [0, 210, 90]],
+                   [30000, [0, 150, 255]], [40000, [190, 60, 255]]];
+function altColor(a) {
+  if (a == null || isNaN(a)) return '#9aa3b5';
+  if (a <= ALT_STOPS[0][0]) return rgb(ALT_STOPS[0][1]);
+  for (let i = 1; i < ALT_STOPS.length; i++) {
+    const [a1, c1] = ALT_STOPS[i];
+    if (a <= a1) {
+      const [a0, c0] = ALT_STOPS[i - 1], f = (a - a0) / (a1 - a0);
+      return rgb(c0.map((v, k) => v + (c1[k] - v) * f));
+    }
+  }
+  return rgb(ALT_STOPS[ALT_STOPS.length - 1][1]);
+}
+const rgb = c => `rgb(${c.map(Math.round).join(',')})`;
+const altBand = a => (a == null || isNaN(a)) ? -1 : Math.min(9, Math.floor(Math.max(a, 0) / 4500));
+const hueColor = i => `hsl(${(i * 137.508) % 360}, 85%, 60%)`;
+const pad = n => String(n).padStart(2, '0');
+function fmtTime(t) { const d = new Date(t * 1000);
+  return [`${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`,
+          `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} UTC`]; }
+function bearing(la1, lo1, la2, lo2) {
+  const r = Math.PI / 180, y = Math.sin((lo2 - lo1) * r) * Math.cos(la2 * r),
+        x = Math.cos(la1 * r) * Math.sin(la2 * r) - Math.sin(la1 * r) * Math.cos(la2 * r) * Math.cos((lo2 - lo1) * r);
+  return (Math.atan2(y, x) / r + 360) % 360;
+}
+// largest i with pts[i][0] <= t, or -1
+function upper(pts, t) { let lo = 0, hi = pts.length - 1, ans = -1;
+  while (lo <= hi) { const m = (lo + hi) >> 1; if (pts[m][0] <= t) { ans = m; lo = m + 1; } else hi = m - 1; }
+  return ans; }
+const GAP = 300; // seconds without data before we stop interpolating / hide the aircraft
+
+document.getElementById('ramp').style.background =
+  `linear-gradient(to right, ${ALT_STOPS.map(([a, c]) => `${rgb(c)} ${a / 400}%`).join(',')})`;
+
+// ---------- map ----------
+const map = L.map('map', { preferCanvas: true, zoomControl: false });
+L.control.zoom({ position: 'topleft' }).addTo(map);
+const esri = (svc, attr) => L.tileLayer(
+  `https://server.arcgisonline.com/ArcGIS/rest/services/${svc}/MapServer/tile/{z}/{y}/{x}`,
+  { maxZoom: 16, attribution: attr || 'Tiles &copy; Esri' });
+const base = {
+  'Dark': esri('Canvas/World_Dark_Gray_Base', 'Tiles &copy; Esri &mdash; Esri, HERE, Garmin, &copy; OpenStreetMap contributors'),
+  'OpenStreetMap': L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+    { maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' }),
+  'Satellite': esri('World_Imagery', 'Tiles &copy; Esri &mdash; Source: Esri, Maxar, Earthstar Geographics'),
+};
+base['Dark'].addTo(map);
+L.control.layers(base, null, { position: 'topleft' }).addTo(map);
+const renderer = L.canvas({ padding: 0.5 });
+
+const PLANE_SVG = c => `<svg viewBox="0 0 24 24"><path fill="${c}" stroke="#000" stroke-width=".8"
+  d="M12 2c.8 0 1.3.9 1.3 2v5.2l8 4.6v2l-8-2.4v4.9l2.2 1.7v1.6L12 20.7l-3.5.9V20l2.2-1.7v-4.9l-8 2.4v-2l8-4.6V4c0-1.1.5-2 1.3-2z"/></svg>`;
+
+// ---------- tracks ----------
+const tracks = DATA.tracks.map((tr, i) => {
+  const pts = tr.pts;
+  // split path into runs of constant altitude band so each run can be one coloured polyline
+  const runs = [];
+  let start = 0;
+  for (let k = 1; k <= pts.length; k++) {
+    if (k === pts.length || altBand(pts[k][3]) !== altBand(pts[start][3])) {
+      runs.push({ a: start, b: Math.min(k, pts.length - 1), band: altBand(pts[start][3]),
+                  alt: pts[start][3], line: null });
+      start = k;
+    }
+  }
+  return { ...tr, i, pts, runs, visible: true, key: '', marker: null, shown: false,
+           first: pts[0][0], last: pts[pts.length - 1][0], color: hueColor(i) };
+});
+
+const lineLayer = L.layerGroup().addTo(map);
+const markerLayer = L.layerGroup().addTo(map);
+let colorMode = 'alt', trailSec = 0, showLabels = true, following = null;
+
+function runColor(tr, run) { return colorMode === 'alt' ? altColor(run.alt) : tr.color; }
+function markerColor(tr, alt) { return colorMode === 'alt' ? altColor(alt) : tr.color; }
+
+function ensureMarker(tr) {
+  if (tr.marker) return;
+  const icon = L.divIcon({ className: 'plane', html: PLANE_SVG('#fff'), iconSize: [22, 22], iconAnchor: [11, 11] });
+  tr.marker = L.marker([0, 0], { icon, keyboard: false });
+  tr.marker.bindTooltip(tr.cs || tr.id, { permanent: true, direction: 'right', offset: [10, 0], className: 'cs-label' });
+  tr.marker.bindPopup('', { autoPan: false });
+  tr.marker.on('click', () => updatePopup(tr));
+}
+
+function stateAt(tr, t) {
+  const p = tr.pts, i = upper(p, t);
+  if (i < 0) return null;
+  const a = p[i];
+  if (i === p.length - 1 || p[i + 1][0] - a[0] > GAP) {
+    return (t - a[0] > GAP) ? null : { i, lat: a[1], lon: a[2], alt: a[3], spd: a[4], trk: a[5], exact: true };
+  }
+  const b = p[i + 1], f = (t - a[0]) / (b[0] - a[0]);
+  const trk = a[5] ?? bearing(a[1], a[2], b[1], b[2]);
+  return { i, lat: a[1] + (b[1] - a[1]) * f, lon: a[2] + (b[2] - a[2]) * f,
+           alt: a[3] == null ? b[3] : (b[3] == null ? a[3] : a[3] + (b[3] - a[3]) * f),
+           spd: a[4] ?? b[4], trk, exact: false };
+}
+
+function drawTrack(tr, t) {
+  const p = tr.pts;
+  const s = tr.visible ? stateAt(tr, t) : null;
+  const hi = upper(p, t);
+  const loT = trailSec ? t - trailSec : -Infinity;
+  const lo = trailSec ? Math.max(0, upper(p, loT)) : 0;
+
+  // --- trail polylines ---
+  if (!tr.visible || hi < 0 || (trailSec && p[hi][0] < loT && !s)) {
+    for (const r of tr.runs) if (r.line) { lineLayer.removeLayer(r.line); r.line = null; }
+    tr.key = '';
+  } else {
+    const head = s && !s.exact ? [s.lat, s.lon] : null;
+    const key = `${lo}|${hi}|${colorMode}`;
+    const full = key !== tr.key;
+    tr.key = key;
+    for (const r of tr.runs) {
+      const a = Math.max(r.a, lo), b = Math.min(r.b, hi);
+      const containsHead = head && r.a <= hi && hi < r.b;
+      if (a > b && !(containsHead && a === hi + 1)) {
+        if (r.line) { lineLayer.removeLayer(r.line); r.line = null; }
+        continue;
+      }
+      if (!full && !containsHead && r.line) continue;   // unchanged since last frame
+      const ll = [];
+      for (let k = a; k <= b; k++) ll.push([p[k][1], p[k][2]]);
+      if (containsHead) ll.push(head);
+      if (ll.length < 2) { if (r.line) { lineLayer.removeLayer(r.line); r.line = null; } continue; }
+      if (!r.line) {
+        r.line = L.polyline(ll, { renderer, color: runColor(tr, r), weight: 2.2, opacity: 0.9 });
+        r.line.on('click', () => showDetail(tr));
+        lineLayer.addLayer(r.line);
+      } else {
+        r.line.setLatLngs(ll);
+        if (full) r.line.setStyle({ color: runColor(tr, r) });
+      }
+    }
+  }
+
+  // --- marker ---
+  if (!s) {
+    if (tr.shown) { markerLayer.removeLayer(tr.marker); tr.shown = false; }
+    return null;
+  }
+  ensureMarker(tr);
+  if (!tr.shown) { markerLayer.addLayer(tr.marker); tr.shown = true; }
+  tr.marker.setLatLng([s.lat, s.lon]);
+  const el = tr.marker.getElement();
+  if (el) {
+    const svg = el.firstChild;
+    svg.style.transform = `rotate(${s.trk ?? 0}deg)`;
+    svg.firstElementChild.setAttribute('fill', markerColor(tr, s.alt));
+  }
+  const tt = tr.marker.getTooltip();
+  if (showLabels && !tt.isOpen()) tr.marker.openTooltip(); else if (!showLabels && tt.isOpen()) tr.marker.closeTooltip();
+  tr.state = s;
+  return s;
+}
+
+const route = tr => `${tr.o || '?'} → ${tr.d || '?'}`;
+const exportBtn = tr => `<button class="exp" data-export="${tr.i}">⤓ Export track CSV</button>`;
+function updatePopup(tr) {
+  const s = tr.state; if (!s || !tr.marker) return;
+  const f = (v, u, d = 0) => v == null ? '–' : `${Number(v).toFixed(d)} ${u}`;
+  const html = `<b>${tr.cs || '(no callsign)'}</b>
+    <table><tr><td>ICAO</td><td>${tr.id}</td></tr>
+    ${tr.o !== undefined ? `<tr><td>Route</td><td>${route(tr)}</td></tr>` : ''}
+    <tr><td>Altitude</td><td>${f(s.alt, 'ft')}</td></tr>
+    <tr><td>Speed</td><td>${f(s.spd, 'kt')}</td></tr>
+    <tr><td>Heading</td><td>${f(s.trk, '°')}</td></tr>
+    <tr><td>Position</td><td>${s.lat.toFixed(4)}, ${s.lon.toFixed(4)}</td></tr>
+    <tr><td>Fixes</td><td>${tr.pts.length}</td></tr></table>`;
+  // refresh only the live part so the export button isn't replaced mid-click
+  const live = tr.marker.getPopup().getElement()?.querySelector('.live');
+  if (live) live.innerHTML = html;
+  else tr.marker.setPopupContent(`<div class="live">${html}</div>${exportBtn(tr)}
+    <button class="exp" data-detail="${tr.i}" style="background:#2c3440">▤ Track details</button>`);
+}
+
+// ---------- track details panel ----------
+function hav(la1, lo1, la2, lo2) {
+  const r = Math.PI / 180, a = Math.sin((la2 - la1) * r / 2) ** 2 +
+    Math.cos(la1 * r) * Math.cos(la2 * r) * Math.sin((lo2 - lo1) * r / 2) ** 2;
+  return 2 * 3440.065 * Math.asin(Math.sqrt(a));   // nautical miles
+}
+function trackStats(tr) {
+  const p = tr.pts, n = p.length, ap = DATA.airport;
+  let dist = 0, maxGap = 0, maxClimb = null, maxDesc = null, maxFromAp = null;
+  for (let k = 1, j = 0; k < n; k++) {
+    const dt = p[k][0] - p[k - 1][0];
+    dist += hav(p[k - 1][1], p[k - 1][2], p[k][1], p[k][2]);
+    maxGap = Math.max(maxGap, dt);
+    // vertical rate over a >= 60 s baseline (altitudes are often coarsely quantized), skipping data gaps
+    while (j < k - 1 && p[k][0] - p[j + 1][0] >= 60) j++;
+    const span = p[k][0] - p[j][0];
+    if (span >= 60 && span <= 300 && p[k][3] != null && p[j][3] != null) {
+      const fpm = (p[k][3] - p[j][3]) / span * 60;
+      if (maxClimb == null || fpm > maxClimb) maxClimb = fpm;
+      if (maxDesc == null || fpm < maxDesc) maxDesc = fpm;
+    }
+  }
+  if (ap) for (const q of p) maxFromAp = Math.max(maxFromAp ?? 0, hav(ap.lat, ap.lon, q[1], q[2]));
+  const col = i => p.map(q => q[i]).filter(v => v != null);
+  const alts = col(3), spds = col(4);
+  const mean = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
+  const dur = p[n - 1][0] - p[0][0];
+  return { n, dur, dist, maxGap, avgGap: n > 1 ? dur / (n - 1) : null, maxClimb, maxDesc, maxFromAp,
+    altMin: alts.length ? Math.min(...alts) : null, altMax: alts.length ? Math.max(...alts) : null, altAvg: mean(alts),
+    spdMax: spds.length ? Math.max(...spds) : null, spdAvg: mean(spds),
+    gsAvg: dur > 0 ? dist / (dur / 3600) : null };
+}
+const fmtDur = s => { s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60);
+  return h ? `${h} h ${m} min` : m ? `${m} min ${s % 60} s` : `${s} s`; };
+const num = (v, u = '', d = 0) => v == null || isNaN(v) ? '–' :
+  `${Number(v).toLocaleString(undefined, { maximumFractionDigits: d, minimumFractionDigits: d })}${u}`;
+
+let detailTr = null, highlight = null;
+const detailEl = document.getElementById('detail');
+function showDetail(tr) {
+  detailTr = tr;
+  map.closePopup();
+  const p = tr.pts, st = trackStats(tr), ap = DATA.airport;
+  const [t1, d1] = fmtTime(DATA.t0 + p[0][0]), [t2, d2] = fmtTime(DATA.t0 + p.at(-1)[0]);
+  document.getElementById('dTitle').innerHTML = `${tr.cs || '(no callsign)'}<small>${tr.id}` +
+    `${tr.o !== undefined ? ' · ' + route(tr) : ''}</small>`;
+  const rows = [
+    ['Start', `${t1} <small>${d1}</small>`],
+    ['End', `${t2}${d2 !== d1 ? ` <small>${d2}</small>` : ''}`],
+    ['Duration', fmtDur(st.dur)],
+    ['Distance flown', num(st.dist, ' nm', 1)],
+    ['Position fixes', `${st.n} <small>(avg every ${num(st.avgGap, ' s')}, max gap ${fmtDur(st.maxGap)})</small>`],
+    ['Altitude min / max', `${num(st.altMin, ' ft')} / ${num(st.altMax, ' ft')}`],
+    ['Altitude avg', num(st.altAvg, ' ft')],
+    ...(ap ? [[`Max AGL at ${ap.icao}`, num(st.altMax == null ? null : st.altMax - ap.elev_ft, ' ft')],
+              [`Farthest from ${ap.icao}`, num(st.maxFromAp, ' nm', 1)]] : []),
+    ['Ground speed max / avg', `${num(st.spdMax, ' kt')} / ${num(st.spdAvg, ' kt')}`],
+    ['Avg speed (dist/time)', num(st.gsAvg, ' kt')],
+    ['Max climb / descent', `${num(st.maxClimb > 0 ? st.maxClimb : null, ' fpm')} / ` +
+      `${num(st.maxDesc < 0 ? -st.maxDesc : null, ' fpm')} <small>(≥60 s avg)</small>`],
+    ['Start position', `${p[0][1].toFixed(4)}, ${p[0][2].toFixed(4)}`],
+    ['End position', `${p.at(-1)[1].toFixed(4)}, ${p.at(-1)[2].toFixed(4)}`],
+  ];
+  const fixRows = p.map((q, k) => `<tr data-k="${k}"><td>${fmtTime(DATA.t0 + q[0])[0]}</td>
+    <td>${q[1].toFixed(4)}</td><td>${q[2].toFixed(4)}</td><td>${num(q[3])}</td><td>${num(q[4])}</td><td>${num(q[5])}</td></tr>`).join('');
+  document.getElementById('dBody').innerHTML = `
+    <h4>Summary</h4>
+    <table class="sum">${rows.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('')}</table>
+    <div class="actions"><button data-act="start">⏮ Play from start</button>
+      <button class="primary" data-export="${tr.i}">⤓ Export CSV</button></div>
+    <h4>Position fixes <small style="text-transform:none;letter-spacing:0">(click to jump)</small></h4>
+    <div class="fixwrap"><table class="fixes"><thead><tr><th>UTC</th><th>Lat</th><th>Lon</th>
+      <th>Alt ft</th><th>Spd kt</th><th>Hdg</th></tr></thead><tbody>${fixRows}</tbody></table></div>`;
+  detailEl.classList.add('open');
+  tr.visible = true; tr.key = '';
+  if (highlight) map.removeLayer(highlight);
+  highlight = L.polyline(p.map(q => [q[1], q[2]]), { renderer, color: '#fff', weight: 7, opacity: 0.25,
+    interactive: false }).addTo(map);
+  highlight.bringToBack();
+  lastCur = -1;
+  render();
+}
+function hideDetail() {
+  detailEl.classList.remove('open'); detailTr = null;
+  if (highlight) { map.removeLayer(highlight); highlight = null; }
+}
+document.getElementById('dClose').onclick = hideDetail;
+document.getElementById('dBody').addEventListener('click', e => {
+  if (!detailTr) return;
+  if (e.target.closest('[data-act="start"]')) { t = detailTr.first; render(); setPlaying(true); return; }
+  const row = e.target.closest('tr[data-k]');
+  if (row) { setPlaying(false); t = detailTr.pts[+row.dataset.k][0]; render(); }
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape') hideDetail(); });
+L.DomEvent.disableScrollPropagation(detailEl); L.DomEvent.disableClickPropagation(detailEl);
+
+// keep the fix matching the playback time highlighted
+let lastCur = -1;
+function syncDetail() {
+  if (!detailTr) return;
+  const k = upper(detailTr.pts, t);
+  if (k === lastCur) return;
+  const body = document.getElementById('dBody');
+  body.querySelector('tr.cur')?.classList.remove('cur');
+  const row = k >= 0 ? body.querySelector(`tr[data-k="${k}"]`) : null;
+  if (row) {
+    row.classList.add('cur');
+    const wrap = row.closest('.fixwrap');
+    if (row.offsetTop < wrap.scrollTop + 20 || row.offsetTop > wrap.scrollTop + wrap.clientHeight - 20)
+      wrap.scrollTop = row.offsetTop - wrap.clientHeight / 2;
+  }
+  lastCur = k;
+}
+
+// ---------- CSV export ----------
+function trackCSV(tr) {
+  const head = ['time_utc', 'unix_time', 'icao24', 'callsign', 'lat', 'lon', 'alt_ft', 'speed_kt', 'track_deg'];
+  if (tr.o !== undefined) head.push('origin', 'dest');
+  const v = x => x == null ? '' : x;
+  const lines = [head.join(',')];
+  for (const [dt, lat, lon, alt, spd, trk] of tr.pts) {
+    const t = DATA.t0 + dt;
+    const row = [new Date(t * 1000).toISOString(), t, tr.id, tr.cs, lat, lon, v(alt), v(spd), v(trk)];
+    if (tr.o !== undefined) row.push(tr.o, tr.d);
+    lines.push(row.join(','));
+  }
+  return lines.join('\n') + '\n';
+}
+function exportTrack(tr) {
+  const d = new Date((DATA.t0 + tr.pts[0][0]) * 1000);
+  const stamp = d.toISOString().slice(0, 16).replace(/[-:]/g, '').replace('T', '_');
+  const name = `${(tr.cs || tr.id).replace(/[^\w-]/g, '')}_${tr.id}_${stamp}.csv`;
+  const url = URL.createObjectURL(new Blob([trackCSV(tr)], { type: 'text/csv' }));
+  const a = Object.assign(document.createElement('a'), { href: url, download: name });
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+// capture phase: Leaflet stops click propagation out of popups, and list rows have their own click
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-export]');
+  if (b) { e.stopPropagation(); e.preventDefault(); exportTrack(tracks[+b.dataset.export]); }
+  const d = e.target.closest('[data-detail]');
+  if (d) { e.stopPropagation(); showDetail(tracks[+d.dataset.detail]); }
+}, true);
+
+// ---------- playback ----------
+const slider = document.getElementById('slider'), playBtn = document.getElementById('play');
+const clock = document.getElementById('clock'), countEl = document.getElementById('count');
+slider.max = DATA.duration;
+let t = 0, playing = false, lastFrame = 0, speed = 30, lastPopup = 0;
+
+function render() {
+  const abs = DATA.t0 + t;
+  let active = 0;
+  for (const tr of tracks) if (drawTrack(tr, t)) active++;
+  slider.value = t;
+  const [hms, date] = fmtTime(abs);
+  clock.innerHTML = `${hms}<small>${date}</small>`;
+  countEl.textContent = `${active} airborne / ${tracks.length} total`;
+  syncDetail();
+  if (following && following.state && following.shown) map.panTo([following.state.lat, following.state.lon], { animate: false });
+  const now = performance.now();
+  if (now - lastPopup > 250) {
+    lastPopup = now;
+    for (const tr of tracks) if (tr.marker && tr.marker.isPopupOpen()) updatePopup(tr);
+    refreshList();
+  }
+}
+
+function frame(now) {
+  if (!playing) return;
+  const dt = lastFrame ? (now - lastFrame) / 1000 : 0;
+  lastFrame = now;
+  t += dt * speed;
+  if (t >= DATA.duration) {
+    if (document.getElementById('loop').checked) t = 0;
+    else { t = DATA.duration; setPlaying(false); }
+  }
+  render();
+  if (playing) requestAnimationFrame(frame);
+}
+function setPlaying(p) {
+  playing = p; playBtn.textContent = p ? '❚❚' : '▶';
+  if (p) { if (t >= DATA.duration) t = 0; lastFrame = 0; requestAnimationFrame(frame); }
+}
+playBtn.onclick = () => setPlaying(!playing);
+slider.oninput = () => { t = +slider.value; render(); };
+document.getElementById('speed').onchange = e => speed = +e.target.value;
+document.getElementById('trail').onchange = e => { trailSec = +e.target.value; render(); };
+document.getElementById('color').onchange = e => {
+  colorMode = e.target.value;
+  document.getElementById('legend').style.display = colorMode === 'alt' ? '' : 'none';
+  buildList(); render();
+};
+document.getElementById('labels').onchange = e => { showLabels = e.target.checked; render(); };
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT' && e.target.type !== 'range') return;
+  if (e.code === 'Space') { e.preventDefault(); setPlaying(!playing); }
+  else if (e.code === 'ArrowRight') { t = Math.min(DATA.duration, t + (e.shiftKey ? 60 : 10)); render(); }
+  else if (e.code === 'ArrowLeft') { t = Math.max(0, t - (e.shiftKey ? 60 : 10)); render(); }
+});
+map.on('dragstart', () => { following = null; refreshList(); });
+
+// ---------- aircraft list ----------
+const list = document.getElementById('list'), filterEl = document.getElementById('filter');
+function buildList() {
+  const q = filterEl.value.trim().toLowerCase();
+  list.innerHTML = '';
+  for (const tr of [...tracks].sort((a, b) => (a.cs || a.id).localeCompare(b.cs || b.id) || a.first - b.first)) {
+    if (q && !(tr.cs.toLowerCase().includes(q) || tr.id.includes(q) || route(tr).toLowerCase().includes(q))) continue;
+    const row = document.createElement('div');
+    row.className = 'ac';
+    const sw = colorMode === 'alt' ? altColor(tr.pts[Math.floor(tr.pts.length / 2)][3]) : tr.color;
+    row.innerHTML = `<input type="checkbox" ${tr.visible ? 'checked' : ''}><span class="sw" style="background:${sw}"></span>
+      <span class="cs">${tr.cs || '—'}</span><span class="hx">${tr.o !== undefined ? route(tr) : tr.id}</span>
+      <span class="dl" data-export="${tr.i}" title="Export this track as CSV">⤓</span>`;
+    row.querySelector('input').onclick = e => { e.stopPropagation(); tr.visible = e.target.checked; tr.key = ''; render(); };
+    row.onclick = () => {
+      following = following === tr ? null : tr;
+      if (following) {
+        tr.visible = true;
+        if (!tr.shown) t = Math.min(Math.max(t, tr.first), tr.last);  // jump to when it's airborne
+        render();
+        if (tr.state) map.setView([tr.state.lat, tr.state.lon], Math.max(map.getZoom(), 9));
+      }
+      refreshList();
+    };
+    tr.row = row;
+    list.appendChild(row);
+  }
+  refreshList();
+}
+function refreshList() {
+  for (const tr of tracks) if (tr.row) {
+    tr.row.classList.toggle('inactive', !tr.shown);
+    tr.row.classList.toggle('following', following === tr);
+  }
+}
+filterEl.oninput = buildList;
+document.getElementById('all').onclick = () => { tracks.forEach(tr => { tr.visible = true; tr.key = ''; }); buildList(); render(); };
+document.getElementById('none').onclick = () => { tracks.forEach(tr => { tr.visible = false; tr.key = ''; }); buildList(); render(); };
+
+// ---------- init ----------
+const bounds = L.latLngBounds(tracks.flatMap(tr => [[tr.pts[0][1], tr.pts[0][2]],
+  ...tr.pts.filter((_, k) => k % 10 === 0).map(q => [q[1], q[2]]), [tr.pts.at(-1)[1], tr.pts.at(-1)[2]]]));
+if (DATA.airport) {
+  const ap = DATA.airport;
+  L.circleMarker([ap.lat, ap.lon], { radius: 7, color: '#fff', weight: 2, fillColor: '#ff3b6b', fillOpacity: 1 })
+    .bindTooltip(`${ap.icao} · ${ap.name}`, { direction: 'top', offset: [0, -6] }).addTo(map);
+  map.setView([ap.lat, ap.lon], 11);   // airfield-centred; zoom out to see where flights went
+} else {
+  map.fitBounds(bounds, { padding: [30, 30] });
+}
+const speedSel = document.getElementById('speed');
+speed = [...speedSel.options].map(o => +o.value).reduce((best, v) =>
+  Math.abs(Math.log(DATA.duration / 90 / v)) < Math.abs(Math.log(DATA.duration / 90 / best)) ? v : best);
+speedSel.value = speed;
+buildList();
+render();
+</script>
+</body>
+</html>
