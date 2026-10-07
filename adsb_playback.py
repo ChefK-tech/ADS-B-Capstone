@@ -8,6 +8,8 @@ Examples
   python adsb_playback.py fetch opensky --bbox 33.5,-118.8,34.5,-117.5 -o data/lax.csv
   python adsb_playback.py fetch record --lat 33.94 --lon -118.40 --radius 40 --minutes 10 -o data/lax_live.csv
   python adsb_playback.py render data/lax.csv -o lax.html --open
+  python adsb_playback.py view ~/Downloads/some_export.csv --airport KAFF
+  python adsb_playback.py find-airport "colorado springs"
 """
 from __future__ import annotations
 
@@ -18,6 +20,7 @@ from pathlib import Path
 
 import pandas as pd
 
+import loaders
 import reference
 import sources
 from render import render_html
@@ -56,7 +59,7 @@ def cmd_fetch(a):
         bbox = tuple(float(x) for x in a.bbox.split(","))
         df = sources.fetch_opensky(bbox, max_aircraft=a.max_aircraft)
     else:
-        df = sources.record_adsblol(a.lat, a.lon, a.radius, a.minutes, a.interval,
+        df = sources.record_live(a.lat, a.lon, a.radius, a.minutes, a.interval,
                                     out.with_name(out.stem + "_raw.csv"))
     df = reference.enrich_aircraft(df)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -72,8 +75,8 @@ def cmd_airport(a):
     stamp = pd.Timestamp.now(tz="UTC").strftime("%Y%m%d_%H%M")
     out = Path(a.output) if a.output else HERE / "data" / f"{ap['icao']}_{stamp}.csv"
     if a.live:
-        print(f"Recording live traffic within {a.radius:g} nm for {a.minutes:g} min (adsb.lol)...")
-        raw = sources.record_adsblol(ap["lat"], ap["lon"], a.radius, a.minutes, a.interval,
+        print(f"Recording live traffic within {a.radius:g} nm for {a.minutes:g} min (adsb.fi, adsb.lol fallback)...")
+        raw = sources.record_live(ap["lat"], ap["lon"], a.radius, a.minutes, a.interval,
                                      out.with_name(out.stem + "_raw.csv"))
         df = sources.airport_flights(raw, ap)
     else:
@@ -95,7 +98,8 @@ def cmd_airport(a):
 
 
 def cmd_render(a):
-    df = pd.concat([sources.load_file(f) for f in a.inputs], ignore_index=True)
+    print("Loading data...", flush=True)
+    df = pd.concat([loaders.load_path(f) for f in a.inputs], ignore_index=True)
     df = sources.normalize(df)
     if a.icao:
         df = df[df["icao24"].isin({x.strip().lower() for x in a.icao.split(",")})]
@@ -109,9 +113,20 @@ def cmd_render(a):
     if df.empty:
         sys.exit("nothing left to render after filtering")
     print(f"loaded {_summary(df)}")
-    out = Path(a.output) if a.output else Path(a.inputs[0]).with_suffix(".html")
+    first = Path(a.inputs[0])
+    out = Path(a.output) if a.output else (first.parent / f"{first.name}.html" if first.is_dir()
+                                           else first.with_suffix(".html"))
     ap = sources.lookup_airport(a.airport) if a.airport else None
     _render(df, out, a.title or out.stem, a.open, ap, enrich=not a.no_enrich, overlays=not a.no_overlays)
+
+
+def cmd_find_airport(a):
+    hits = sources.search_airports(a.query, a.limit)
+    if hits.empty:
+        sys.exit(f"no airports match {a.query!r}")
+    for r in hits.itertuples(index=False):
+        print(f"{r.ident:<8} {r.name}  ({r.municipality}, {r.iso_region}) · {r.type.replace('_', ' ')}"
+              f"{' · IATA ' + r.iata_code if r.iata_code else ''}")
 
 
 def cmd_demo(a):
@@ -120,8 +135,8 @@ def cmd_demo(a):
     try:
         df = sources.fetch_opensky((33.4, -118.9, 34.4, -117.6), max_aircraft=a.max_aircraft)
     except Exception as e:  # rate limit / network: fall back to live recording
-        print(f"OpenSky failed ({e}); recording 3 min from adsb.lol instead")
-        df = sources.record_adsblol(33.94, -118.40, 40, 3, 5, out)
+        print(f"OpenSky failed ({e}); recording 3 min of live traffic instead")
+        df = sources.record_live(33.94, -118.40, 40, 3, 5, out)
     out.parent.mkdir(parents=True, exist_ok=True)
     df.to_csv(out, index=False)
     print(f"saved {out}: {_summary(df)}")
@@ -137,7 +152,7 @@ def main(argv=None):
     o = fs.add_parser("opensky", help="flight tracks of aircraft currently in a box (instant)")
     o.add_argument("--bbox", required=True, help="lat_min,lon_min,lat_max,lon_max")
     o.add_argument("--max-aircraft", type=int, default=40)
-    r = fs.add_parser("record", help="record live traffic around a point from adsb.lol")
+    r = fs.add_parser("record", help="record live traffic around a point (adsb.fi / adsb.lol)")
     r.add_argument("--lat", type=float, required=True)
     r.add_argument("--lon", type=float, required=True)
     r.add_argument("--radius", type=float, default=40, help="nautical miles (max 250)")
@@ -156,7 +171,7 @@ def main(argv=None):
     ap.add_argument("--max-flights", type=int, default=100)
     ap.add_argument("--only", choices=["both", "departures", "arrivals"], default="both")
     ap.add_argument("--live", action="store_true",
-                    help="record live from adsb.lol instead and detect takeoffs/landings yourself")
+                    help="record live (adsb.fi / adsb.lol) instead and detect takeoffs/landings yourself")
     ap.add_argument("--minutes", type=float, default=30, help="--live: how long to record")
     ap.add_argument("--radius", type=float, default=60, help="--live: capture radius in nm")
     ap.add_argument("--interval", type=float, default=5, help="--live: seconds between polls")
@@ -164,8 +179,11 @@ def main(argv=None):
     ap.add_argument("--open", action="store_true", help="open the map in a browser")
     ap.set_defaults(func=cmd_airport)
 
-    rd = sub.add_parser("render", help="render CSV/SBS file(s) to an HTML playback map")
-    rd.add_argument("inputs", nargs="+")
+    rd = sub.add_parser("render", aliases=["view"],
+                        help="load ADS-B file(s)/folder(s) from any source and build the HTML map "
+                             "(`view` also opens it)")
+    rd.add_argument("inputs", nargs="+", help="files, folders or .zip archives "
+                    "(CSV/TSV/Excel/Parquet, readsb/tar1090/OpenSky JSON, GeoJSON, KML, GPX, SBS; .gz ok)")
     rd.add_argument("-o", "--output")
     rd.add_argument("--title")
     rd.add_argument("--icao", help="comma-separated ICAO hex codes to keep")
@@ -178,12 +196,19 @@ def main(argv=None):
     rd.add_argument("--open", action="store_true")
     rd.set_defaults(func=cmd_render)
 
+    fa = sub.add_parser("find-airport", help="look up airport codes by name, city or code")
+    fa.add_argument("query", help='e.g. "air force academy", "colorado springs", KCOS')
+    fa.add_argument("--limit", type=int, default=15)
+    fa.set_defaults(func=cmd_find_airport)
+
     d = sub.add_parser("demo", help="fetch tracks around LAX and open the map")
     d.add_argument("--max-aircraft", type=int, default=40)
     d.add_argument("--no-open", action="store_true")
     d.set_defaults(func=cmd_demo)
 
     a = p.parse_args(argv)
+    if a.cmd == "view":
+        a.open = True
     a.func(a)
 
 

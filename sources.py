@@ -24,7 +24,11 @@ M_TO_FT = 3.28084
 MS_TO_KT = 1.943844
 MAX_SPEED_KT = 1000  # anything faster between consecutive fixes is a bad position
 
-ADSBLOL_URL = "https://api.adsb.lol/v2/point/{lat}/{lon}/{radius}"
+# Free readsb-style aggregator APIs, tried in order on each poll (same JSON aircraft fields).
+LIVE_PROVIDERS = [
+    ("adsb.fi", "https://opendata.adsb.fi/api/v2/lat/{lat}/lon/{lon}/dist/{radius}"),
+    ("adsb.lol", "https://api.adsb.lol/v2/point/{lat}/{lon}/{radius}"),
+]
 OPENSKY_STATES_URL = "https://opensky-network.org/api/states/all"
 OPENSKY_TRACK_URL = "https://opensky-network.org/api/tracks/all"
 
@@ -90,58 +94,57 @@ def normalize(df: pd.DataFrame) -> pd.DataFrame:
 
 
 # --------------------------------------------------------------------------- #
-# adsb.lol live recorder
+# Live recorder (adsb.fi / adsb.lol)
 # --------------------------------------------------------------------------- #
-def _adsblol_snapshot(lat: float, lon: float, radius_nm: float) -> pd.DataFrame:
-    r = session.get(ADSBLOL_URL.format(lat=lat, lon=lon, radius=math.ceil(radius_nm)), timeout=20)
+def _live_snapshot(lat: float, lon: float, radius_nm: float, url: str) -> pd.DataFrame:
+    from loaders import readsb_rows
+    r = session.get(url.format(lat=lat, lon=lon, radius=math.ceil(radius_nm)), timeout=10)
     r.raise_for_status()
     data = r.json()
-    now = data.get("now", _time.time() * 1000) / 1000
-    rows = []
-    for ac in data.get("ac", []):
-        if "lat" not in ac or "lon" not in ac:
-            continue
-        alt = ac.get("alt_baro")
-        rows.append({
-            "time": round(now - ac.get("seen_pos", 0), 1),
-            "icao24": ac.get("hex", "").lstrip("~"),
-            "callsign": ac.get("flight", "") or ac.get("r", ""),
-            "lat": ac["lat"],
-            "lon": ac["lon"],
-            "alt_ft": 0 if alt == "ground" else alt,
-            "speed_kt": ac.get("gs"),
-            "track_deg": ac.get("track"),
-            "type": ac.get("t", ""),
-            "reg": ac.get("r", ""),
-            "desc": ac.get("desc", ""),
-            "category": ac.get("category", ""),
-        })
-    return pd.DataFrame(rows, columns=COLUMNS + FLIGHT_COLUMNS)
+    data.setdefault("now", _time.time())
+    return pd.DataFrame(readsb_rows(data), columns=COLUMNS + FLIGHT_COLUMNS)
 
 
-def record_adsblol(lat: float, lon: float, radius_nm: float, minutes: float,
+def record_live(lat: float, lon: float, radius_nm: float, minutes: float,
                    interval: float, out: Path) -> pd.DataFrame:
-    """Poll adsb.lol around (lat, lon) and append snapshots to `out` as they arrive."""
+    """Poll the live aggregator APIs around (lat, lon) and append snapshots to `out` as they arrive.
+    Each poll tries the providers in order, so one being slow or rate-limited doesn't stall recording."""
     radius_nm = min(radius_nm, 250)
+    interval = max(interval, 2)  # stay well inside the providers' ~1 request/s limits
     end = _time.time() + minutes * 60
-    frames, n = [], 0
+    frames, n, failed, used = [], 0, 0, {}
+    backoff_until = {}
     out.parent.mkdir(parents=True, exist_ok=True)
     while True:
         t0 = _time.time()
-        try:
-            snap = _adsblol_snapshot(lat, lon, radius_nm)
+        snap = None
+        for name, url in LIVE_PROVIDERS:
+            if backoff_until.get(name, 0) > t0:
+                continue
+            try:
+                snap = _live_snapshot(lat, lon, radius_nm, url)
+                used[name] = used.get(name, 0) + 1
+                break
+            except requests.HTTPError as e:
+                if e.response is not None and e.response.status_code == 429:
+                    wait = float(e.response.headers.get("Retry-After") or 30)
+                    backoff_until[name] = _time.time() + min(wait, 120)
+            except (requests.RequestException, ValueError):
+                pass
+        if snap is not None:
             snap.to_csv(out, mode="w" if n == 0 else "a", header=n == 0, index=False)
             frames.append(snap)
             n += 1
-            remaining = max(0, end - t0)
-            print(f"\r  snapshot {n}: {len(snap):3d} aircraft  ({remaining/60:4.1f} min left)",
-                  end="", file=sys.stderr, flush=True)
-        except requests.RequestException as e:
-            print(f"\n  request failed ({e}); retrying", file=sys.stderr)
+        else:
+            failed += 1
+        remaining = max(0, end - t0)
+        print(f"\r  snapshot {n} ({failed} failed): {0 if snap is None else len(snap):3d} aircraft  "
+              f"({remaining/60:4.1f} min left)", end="", file=sys.stderr, flush=True)
         if t0 + interval >= end:
             break
         _time.sleep(max(0, interval - (_time.time() - t0)))
-    print(file=sys.stderr)
+    print(f"\n  {n} snapshots ({', '.join(f'{k}: {v}' for k, v in used.items()) or 'none'}), {failed} failed polls",
+          file=sys.stderr)
     return normalize(pd.concat(frames, ignore_index=True)) if frames else pd.DataFrame(columns=COLUMNS + FLIGHT_COLUMNS)
 
 
@@ -231,15 +234,33 @@ AIRPORTS_CACHE = Path(__file__).with_name("data") / "airports.csv"
 OPENSKY_FLIGHTS_URL = "https://opensky-network.org/api/flights/{kind}"
 
 
-def lookup_airport(code: str) -> dict:
-    """Find an airport by ICAO/GPS/IATA/local code in the OurAirports database (cached in data/)."""
+def _airports() -> pd.DataFrame:
     if not AIRPORTS_CACHE.exists() or _time.time() - AIRPORTS_CACHE.stat().st_mtime > 90 * 86400:
         print("  downloading airport database (OurAirports, ~12 MB)...", file=sys.stderr)
         r = session.get(AIRPORTS_URL, timeout=120)
         r.raise_for_status()
         AIRPORTS_CACHE.parent.mkdir(parents=True, exist_ok=True)
         AIRPORTS_CACHE.write_bytes(r.content)
-    ap = pd.read_csv(AIRPORTS_CACHE, keep_default_na=False, dtype=str)
+    return pd.read_csv(AIRPORTS_CACHE, keep_default_na=False, dtype=str)
+
+
+def search_airports(query: str, limit: int = 15) -> pd.DataFrame:
+    """Airports whose code, name or city match `query` (all words must match), biggest first."""
+    ap = _airports()
+    ap = ap[ap["type"] != "closed"]
+    q = query.strip().upper()
+    codes = ap[["ident", "icao_code", "gps_code", "iata_code", "local_code"]]
+    exact = codes.apply(lambda c: c.str.upper() == q).any(axis=1)
+    hay = (ap["name"] + " " + ap["municipality"] + " " + ap["ident"] + " " + ap["iata_code"]).str.upper()
+    words = hay.apply(lambda h: all(w in h for w in q.split()))
+    rank = {"large_airport": 0, "medium_airport": 1, "small_airport": 2, "seaplane_base": 3, "heliport": 4}
+    hits = ap[exact | words].assign(_x=~exact[exact | words], _r=lambda d: d["type"].map(rank).fillna(5))
+    return hits.sort_values(["_x", "_r", "ident"]).head(limit)
+
+
+def lookup_airport(code: str) -> dict:
+    """Find an airport by ICAO/GPS/IATA/local code in the OurAirports database (cached in data/)."""
+    ap = _airports()
     code = code.strip().upper()
     for col in ("icao_code", "ident", "gps_code", "iata_code", "local_code"):
         hit = ap[ap[col].str.upper() == code]
@@ -248,7 +269,7 @@ def lookup_airport(code: str) -> dict:
             return {"icao": row["ident"], "name": row["name"],
                     "lat": float(row["latitude_deg"]), "lon": float(row["longitude_deg"]),
                     "elev_ft": float(row["elevation_ft"] or 0)}
-    raise ValueError(f"airport {code!r} not found in OurAirports")
+    raise ValueError(f"airport {code!r} not found; try: python3 adsb_playback.py find-airport \"<name or city>\"")
 
 
 def fetch_airport_opensky(airport: dict, hours: float, max_flights: int = 100) -> pd.DataFrame:
@@ -326,86 +347,8 @@ def airport_flights(df: pd.DataFrame, airport: dict, near_nm: float = 4.0, agl_f
 
 
 # --------------------------------------------------------------------------- #
-# Local files
+# Local files: see loaders.py (auto-detects CSV/Excel/Parquet/JSON/KML/GPX/SBS, zips, folders)
 # --------------------------------------------------------------------------- #
-ALIASES = {
-    "time": ["time", "timestamp", "ts", "unix_time", "epoch", "seen_time", "datetime", "date_time",
-             "utc", "time_position", "last_contact"],
-    "icao24": ["icao24", "icao", "hex", "icao_hex", "mode_s", "modes", "transponder", "aircraft_id"],
-    "callsign": ["callsign", "flight", "call_sign", "ident", "registration"],
-    "lat": ["lat", "latitude"],
-    "lon": ["lon", "lng", "long", "longitude"],
-    "alt_ft": ["alt_ft", "altitude", "alt", "alt_baro", "baro_altitude", "altitude_ft", "geoaltitude",
-               "alt_geom"],
-    "speed_kt": ["speed_kt", "gs", "ground_speed", "groundspeed", "speed", "velocity"],
-    "track_deg": ["track_deg", "track", "heading", "true_track", "direction", "hdg"],
-}
-
-
-def _to_unix(s: pd.Series) -> pd.Series:
-    num = pd.to_numeric(s, errors="coerce")
-    if num.notna().mean() > 0.9:
-        return num / 1000 if num.median() > 1e11 else num  # ms -> s
-    return pd.to_datetime(s, utc=True, errors="coerce").astype("int64") / 1e9
-
-
-def load_csv(path: Path) -> pd.DataFrame:
-    raw = pd.read_csv(path)
-    lower = {c.lower().strip(): c for c in raw.columns}
-    out = pd.DataFrame()
-    for key, names in ALIASES.items():
-        for n in names:
-            if n in lower:
-                out[key] = raw[lower[n]]
-                break
-    missing = {"lat", "lon"} - set(out.columns)
-    if missing:
-        raise ValueError(f"{path}: could not find column(s) {missing}; columns are {list(raw.columns)}")
-    if "time" not in out:
-        raise ValueError(f"{path}: no time column found; columns are {list(raw.columns)}")
-    for c in FLIGHT_COLUMNS:  # round-trip our own CSVs
-        if c in lower:
-            out[c] = raw[lower[c]]
-    out["time"] = _to_unix(out["time"])
-    if "icao24" not in out:
-        out["icao24"] = out.get("callsign", "unknown")
-    # Heuristics for metric sources (OpenSky exports use metres and m/s).
-    alt_col = next((lower[n] for n in ALIASES["alt_ft"] if n in lower), "")
-    if alt_col.lower() in ("baro_altitude", "geoaltitude") and "alt_ft" in out:
-        out["alt_ft"] = pd.to_numeric(out["alt_ft"], errors="coerce") * M_TO_FT
-    spd_col = next((lower[n] for n in ALIASES["speed_kt"] if n in lower), "")
-    if spd_col.lower() == "velocity" and "speed_kt" in out:
-        out["speed_kt"] = pd.to_numeric(out["speed_kt"], errors="coerce") * MS_TO_KT
-    if "alt_ft" in out:
-        out["alt_ft"] = out["alt_ft"].replace("ground", 0)
-    return normalize(out)
-
-
-def load_sbs(path: Path) -> pd.DataFrame:
-    """SBS/BaseStation (port 30003) text: MSG,<type>,...,<date>,<time>,...,callsign,alt,gs,trk,lat,lon,..."""
-    rows = []
-    with open(path, errors="replace") as f:
-        for line in f:
-            p = line.strip().split(",")
-            if len(p) < 16 or p[0] != "MSG":
-                continue
-            try:
-                ts = pd.Timestamp(f"{p[6]} {p[7]}", tz="UTC").timestamp()
-            except ValueError:
-                continue
-            rows.append({"time": ts, "icao24": p[4], "callsign": p[10].strip() or None, "alt_ft": p[11] or None,
-                         "speed_kt": p[12] or None, "track_deg": p[13] or None,
-                         "lat": p[14] or None, "lon": p[15] or None})
-    df = pd.DataFrame(rows, columns=COLUMNS)
-    # Position and velocity arrive in separate messages; carry the latest values forward.
-    df = df.sort_values(["icao24", "time"])
-    for c in ["callsign", "alt_ft", "speed_kt", "track_deg"]:
-        df[c] = df.groupby("icao24")[c].ffill()
-    return normalize(df)
-
-
 def load_file(path: str | Path) -> pd.DataFrame:
-    path = Path(path)
-    if path.suffix.lower() in (".sbs", ".txt", ".log", ".basestation"):
-        return load_sbs(path)
-    return load_csv(path)
+    from loaders import load_file as _load
+    return _load(path)
