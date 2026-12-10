@@ -1,0 +1,390 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__</title>
+<style>
+:root{--bg:#f4f6f9;--panel:#fff;--fg:#1c2430;--muted:#667085;--line:#dde2ea;--accent:#2563eb;--sel:#fff4cc;--grid:#e8ecf2;--warn:#b45309}
+@media (prefers-color-scheme:dark){:root{--bg:#11151b;--panel:#1a2028;--fg:#e6eaf0;--muted:#8d99aa;--line:#2b3441;--accent:#6ea8ff;--sel:#3b3320;--grid:#252d38;--warn:#f0b35a}}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;font:14px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--fg);display:flex;flex-direction:column}
+header{padding:10px 16px;background:var(--panel);border-bottom:1px solid var(--line);display:flex;gap:6px 18px;align-items:baseline;flex-wrap:wrap}
+h1{font-size:17px;margin:0}
+h2{font-size:15px;margin:0}
+#summary{color:var(--muted);font-size:13px}
+main{flex:1;display:grid;grid-template-columns:350px 1fr;min-height:0}
+aside{background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+#tools{padding:10px;border-bottom:1px solid var(--line);display:grid;gap:8px}
+input[type=search],select{width:100%;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--fg);font:inherit}
+label.chk{display:flex;gap:6px;align-items:center;color:var(--muted);font-size:13px}
+#listwrap{flex:1;overflow:auto;min-height:0}
+table{border-collapse:collapse;width:100%}
+#flist th{position:sticky;top:0;background:var(--panel);text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);font-size:12px;color:var(--muted);cursor:pointer;user-select:none;white-space:nowrap}
+#flist td{padding:5px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+#flist td.n{text-align:right;font-variant-numeric:tabular-nums}
+#flist tr{cursor:pointer}
+#flist tr:hover td{background:var(--grid)}
+#flist tr.sel td{background:var(--sel)}
+#flist tr.bad td{color:var(--muted)}
+#right{overflow:auto;padding:14px;display:flex;flex-direction:column;gap:14px;min-width:0}
+section{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.head{display:flex;gap:12px;align-items:baseline;flex-wrap:wrap;margin-bottom:10px}
+.sub{color:var(--muted);font-size:13px}
+#dgrid{display:grid;grid-template-columns:minmax(230px,300px) 1fr;gap:14px}
+#feat{max-height:640px;overflow:auto;border:1px solid var(--line);border-radius:8px}
+#feat td{padding:4px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+#feat td:first-child{color:var(--muted)}
+#feat td:last-child{text-align:right;font-variant-numeric:tabular-nums}
+#feat tr.grp td{background:var(--grid);font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+#charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:10px}
+.card{border:1px solid var(--line);border-radius:8px;padding:8px}
+.card select{margin-bottom:4px;padding:3px 6px;font-size:13px}
+canvas{width:100%;height:190px;display:block}
+.pass{color:#15803d}.fail{color:var(--warn)}
+#allctl{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:8px}
+#allctl label{display:grid;gap:2px;font-size:12px;color:var(--muted);min-width:170px;flex:1}
+#allgrid{display:grid;grid-template-columns:minmax(300px,3fr) minmax(260px,2fr);gap:12px}
+#allgrid canvas{height:320px}
+#legend{font-size:12px;color:var(--muted);margin-top:4px;display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:4px}
+.bar{display:inline-block;width:120px;height:9px;border-radius:5px;vertical-align:middle}
+#tip{position:fixed;pointer-events:none;background:#111;color:#fff;font-size:12px;padding:4px 7px;border-radius:5px;display:none;z-index:5;white-space:nowrap}
+.hint{color:var(--muted);font-size:12px}
+@media (max-width:900px){main{grid-template-columns:1fr}aside{max-height:300px}#dgrid,#allgrid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header>
+  <h1>__TITLE__</h1>
+  <span id="summary"></span>
+</header>
+<main>
+  <aside>
+    <div id="tools">
+      <input id="search" type="search" placeholder="Search callsign, type, registration, hex, id">
+      <label class="chk"><input type="checkbox" id="qonly"> Quality-pass flights only</label>
+      <select id="listfeat" title="Feature shown in the list"></select>
+    </div>
+    <div id="listwrap"><table id="flist"><thead><tr><th data-k="cs">Callsign</th><th data-k="type">Type</th><th data-k="f" class="n" id="fcol"></th></tr></thead><tbody></tbody></table></div>
+  </aside>
+  <div id="right">
+    <section id="detail">
+      <div class="head"><h2 id="dtitle">Selected flight</h2><span class="sub" id="dsub"></span></div>
+      <div id="dgrid">
+        <div id="feat"><table><tbody></tbody></table></div>
+        <div id="charts"></div>
+      </div>
+    </section>
+    <section id="all">
+      <div class="head"><h2>All flights</h2><span class="sub" id="allsub"></span></div>
+      <div id="allctl">
+        <label>Scatter X<select id="sx"></select></label>
+        <label>Scatter Y<select id="sy"></select></label>
+        <label>Colour by<select id="sc"></select></label>
+        <label>Histogram of<select id="sh"></select></label>
+      </div>
+      <div id="allgrid">
+        <div><canvas id="scatter"></canvas><div id="legend"></div></div>
+        <div><canvas id="hist"></canvas></div>
+      </div>
+      <div class="hint" style="margin-top:6px">Click a point to select that flight. Up/Down arrow keys step through the list.</div>
+    </section>
+  </div>
+</main>
+<div id="tip"></div>
+<script>
+const D = /*__DATA__*/null;
+const $ = id => document.getElementById(id);
+const css = n => getComputedStyle(document.body).getPropertyValue(n).trim();
+const FEAT = Object.fromEntries(D.features.map(f => [f.name, f]));
+const MET = Object.fromEntries(D.metrics.map(m => [m.name, m]));
+const PALETTE = ['#2563eb','#dc2626','#16a34a','#d97706','#7c3aed','#0891b2','#db2777','#65a30d'];
+const RAMP = ['#440154','#3b528b','#21908d','#5dc863','#fde725'];
+const SLOTS = 4;
+
+const state = {sel: null, sortKey: 'start', sortDir: 1, listFeat: null, q: '', qonly: false, scatterPts: [], slotMetric: [], trackMetric: null};
+
+/* ---------- formatting ---------- */
+function fmtNum(v, digits) {
+  if (v == null || Number.isNaN(v)) return '–';
+  return Number(v).toLocaleString(undefined, {maximumFractionDigits: digits == null ? 2 : digits, minimumFractionDigits: 0});
+}
+function fmtTick(v) { return Math.abs(v) >= 1000 ? Math.round(v).toLocaleString() : String(+v.toPrecision(4)); }
+function fmtTime(t) { return new Date(t * 1000).toISOString().replace('T', ' ').slice(0, 19) + ' UTC'; }
+function lbl(o) { return o.unit ? `${o.label} (${o.unit})` : o.label; }
+const flightName = f => f.cs || f.icao || f.id;
+
+/* ---------- colour helpers ---------- */
+function hex2rgb(h) { const n = parseInt(h.slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; }
+function ramp(t) {
+  t = Math.max(0, Math.min(1, t)); const p = t * (RAMP.length - 1), i = Math.min(RAMP.length - 2, Math.floor(p)), k = p - i;
+  const a = hex2rgb(RAMP[i]), b = hex2rgb(RAMP[i + 1]);
+  return `rgb(${a.map((x, j) => Math.round(x + (b[j] - x) * k)).join(',')})`;
+}
+
+/* ---------- canvas drawing ---------- */
+function prep(cv) {
+  const r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  cv.width = Math.max(1, Math.round(r.width * dpr)); cv.height = Math.max(1, Math.round(r.height * dpr));
+  const ctx = cv.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, r.width, r.height);
+  ctx.font = '11px system-ui,sans-serif'; return {ctx, w: r.width, h: r.height};
+}
+function niceTicks(min, max, n) {
+  if (!(max > min)) max = min + 1;
+  const step0 = (max - min) / n, mag = Math.pow(10, Math.floor(Math.log10(step0))), norm = step0 / mag;
+  const step = (norm < 1.5 ? 1 : norm < 3 ? 2 : norm < 7 ? 5 : 10) * mag, out = [];
+  for (let v = Math.ceil(min / step) * step; v <= max + step * 1e-9; v += step) out.push(+v.toFixed(10));
+  return out;
+}
+function range(vals, pad) {
+  let lo = Infinity, hi = -Infinity;
+  for (const v of vals) if (v != null && !Number.isNaN(v)) { if (v < lo) lo = v; if (v > hi) hi = v; }
+  if (lo === Infinity) return null;
+  if (lo === hi) { const d = Math.abs(lo) * 0.05 || 1; return [lo - d, hi + d]; }
+  const p = (hi - lo) * pad; return [lo - p, hi + p];
+}
+function message(ctx, w, h, text) { ctx.fillStyle = css('--muted'); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(text, w / 2, h / 2); }
+function frame(ctx, w, h, xr, yr, xl, yl) {
+  const box = {l: 54, t: 8, r: w - 10, b: h - 34};
+  const sx = x => box.l + (x - xr[0]) / (xr[1] - xr[0]) * (box.r - box.l);
+  const sy = y => box.b - (y - yr[0]) / (yr[1] - yr[0]) * (box.b - box.t);
+  const xt = niceTicks(xr[0], xr[1], Math.max(2, Math.floor((box.r - box.l) / 70)));
+  const yt = niceTicks(yr[0], yr[1], Math.max(2, Math.floor((box.b - box.t) / 38)));
+  ctx.lineWidth = 1; ctx.strokeStyle = css('--grid'); ctx.fillStyle = css('--muted');
+  ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+  yt.forEach(v => { const y = sy(v); ctx.beginPath(); ctx.moveTo(box.l, y); ctx.lineTo(box.r, y); ctx.stroke(); ctx.fillText(fmtTick(v), box.l - 5, y); });
+  ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+  xt.forEach(v => { const x = sx(v); ctx.beginPath(); ctx.moveTo(x, box.t); ctx.lineTo(x, box.b); ctx.stroke(); ctx.fillText(fmtTick(v), x, box.b + 4); });
+  ctx.fillStyle = css('--fg'); ctx.fillText(xl, (box.l + box.r) / 2, box.b + 18);
+  ctx.save(); ctx.translate(11, (box.t + box.b) / 2); ctx.rotate(-Math.PI / 2); ctx.textBaseline = 'middle'; ctx.fillText(yl, 0, 0); ctx.restore();
+  ctx.strokeStyle = css('--line'); ctx.strokeRect(box.l, box.t, box.r - box.l, box.b - box.t);
+  return {box, sx, sy};
+}
+
+function lineChart(cv, xs, ys, xl, yl) {
+  const {ctx, w, h} = prep(cv), xr = range(xs, 0), yr = range(ys, 0.06);
+  if (!xr || !yr) { message(ctx, w, h, 'No data for this metric on this flight'); return; }
+  const {box, sx, sy} = frame(ctx, w, h, xr, yr, xl, yl);
+  ctx.save(); ctx.beginPath(); ctx.rect(box.l, box.t, box.r - box.l, box.b - box.t); ctx.clip();
+  ctx.strokeStyle = css('--accent'); ctx.lineWidth = 1.6; ctx.beginPath();
+  let pen = false;
+  for (let i = 0; i < xs.length; i++) {
+    if (ys[i] == null) { pen = false; continue; }
+    const x = sx(xs[i]), y = sy(ys[i]);
+    if (pen) ctx.lineTo(x, y); else { ctx.moveTo(x, y); pen = true; }
+  }
+  ctx.stroke();
+  if (xs.length < 120) { ctx.fillStyle = css('--accent'); xs.forEach((x, i) => { if (ys[i] != null) { ctx.beginPath(); ctx.arc(sx(x), sy(ys[i]), 2.2, 0, 6.3); ctx.fill(); } }); }
+  ctx.restore();
+}
+
+function trackChart(cv, f, metric) {
+  const {ctx, w, h} = prep(cv), lat = f.lat, lon = f.lon;
+  if (!lat.length) { message(ctx, w, h, 'No positions'); return; }
+  const lat0 = lat.reduce((a, b) => a + b, 0) / lat.length, k = Math.cos(lat0 * Math.PI / 180);
+  const xs = lon.map(v => v * k), xr = range(xs, 0.05), yr = range(lat, 0.05);
+  const m = 8, W = w - 2 * m - 40, H = h - 2 * m, dx = xr[1] - xr[0], dy = yr[1] - yr[0], s = Math.min(W / dx, H / dy);
+  const ox = m + 40 + (W - dx * s) / 2, oy = m + (H - dy * s) / 2;
+  const px = x => ox + (x - xr[0]) * s, py = y => oy + (yr[1] - y) * s;
+  const vals = metric ? f.m[metric] : null, vr = vals ? range(vals, 0) : null;
+  ctx.lineWidth = 2.2; ctx.lineCap = 'round';
+  for (let i = 1; i < xs.length; i++) {
+    const v = vals ? vals[i] : null;
+    ctx.strokeStyle = v != null && vr ? ramp((v - vr[0]) / (vr[1] - vr[0])) : css('--muted');
+    ctx.beginPath(); ctx.moveTo(px(xs[i - 1]), py(lat[i - 1])); ctx.lineTo(px(xs[i]), py(lat[i])); ctx.stroke();
+  }
+  ctx.fillStyle = '#16a34a'; ctx.beginPath(); ctx.arc(px(xs[0]), py(lat[0]), 4, 0, 6.3); ctx.fill();
+  ctx.fillStyle = '#dc2626'; ctx.fillRect(px(xs[xs.length - 1]) - 4, py(lat[lat.length - 1]) - 4, 8, 8);
+  ctx.fillStyle = css('--muted'); ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+  ctx.fillText('green dot = start · red square = end · N ↑', m + 40, h - 14);
+  if (vr) { ctx.textAlign = 'left'; ctx.fillText(fmtTick(vr[1]), 4, m); ctx.textBaseline = 'bottom'; ctx.fillText(fmtTick(vr[0]), 4, h - 18);
+    const g = ctx.createLinearGradient(0, m + 14, 0, h - 34); RAMP.slice().reverse().forEach((c, i, a) => g.addColorStop(i / (a.length - 1), c));
+    ctx.fillStyle = g; ctx.fillRect(8, m + 14, 10, h - 34 - m - 14); }
+}
+
+/* ---------- flight list ---------- */
+function visibleFlights() {
+  const q = state.q.toLowerCase();
+  return D.flights.filter(f => (!state.qonly || f.q) && (!q || [f.cs, f.type, f.reg, f.icao, f.id].some(s => (s || '').toLowerCase().includes(q))));
+}
+function sortedFlights() {
+  const k = state.sortKey, dir = state.sortDir;
+  const val = f => k === 'cs' ? flightName(f).toLowerCase() : k === 'type' ? (f.type || '').toLowerCase() : k === 'f' ? f.f[state.listFeat] : f.start;
+  return visibleFlights().sort((a, b) => {
+    const x = val(a), y = val(b);
+    if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1;
+    return (x < y ? -1 : x > y ? 1 : 0) * dir;
+  });
+}
+function buildList() {
+  const rows = sortedFlights(), tb = $('flist').querySelector('tbody'), fd = FEAT[state.listFeat];
+  $('fcol').textContent = fd.label; $('fcol').title = lbl(fd);
+  tb.innerHTML = '';
+  rows.slice(0, 3000).forEach(f => {
+    const tr = document.createElement('tr'); tr.dataset.id = f.id;
+    if (!f.q) tr.className = 'bad'; if (state.sel && state.sel.id === f.id) tr.classList.add('sel');
+    tr.innerHTML = `<td>${esc(flightName(f))}</td><td>${esc(f.type || '')}</td><td class="n">${fmtNum(f.f[state.listFeat], fd.digits)}</td>`;
+    tr.onclick = () => select(f.id, false);
+    tb.appendChild(tr);
+  });
+  $('summary').textContent = `${D.flights.length} flights · ${D.nfixes.toLocaleString()} position fixes` + (D.airport ? ` · ${D.airport.icao}` : '') +
+    ` · showing ${rows.length}` + (rows.length > 3000 ? ' (first 3000)' : '');
+  return rows;
+}
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c])); }
+
+/* ---------- selected flight ---------- */
+function infoRows(f) {
+  const r = [['Flight id', f.id], ['ICAO24', f.icao], ['Callsign', f.cs || '–'], ['Type', f.type || '–'], ['Registration', f.reg || '–']];
+  if (f.desc) r.push(['Description', f.desc]);
+  if (f.o || f.d) r.push(['Route', `${f.o || '?'} → ${f.d || '?'}`]);
+  r.push(['Start', fmtTime(f.start)]);
+  r.push(['Quality check', f.q ? '<span class="pass">pass</span>' : '<span class="fail">below thresholds</span>']);
+  if (D.hasClusters) r.push(['Cluster', f.cl == null ? '–' : f.cl === -1 ? 'outlier (−1)' : f.cl]);
+  return r;
+}
+function showFeatures(f) {
+  const tb = $('feat').querySelector('tbody'); let h = '<tr class="grp"><td colspan="2">Flight</td></tr>';
+  infoRows(f).forEach(([k, v]) => h += `<tr><td>${k}</td><td>${typeof v === 'string' && v.startsWith('<span') ? v : esc(v)}</td></tr>`);
+  h += '<tr class="grp"><td colspan="2">Features</td></tr>';
+  D.features.forEach(ft => h += `<tr><td>${esc(ft.label)}</td><td>${fmtNum(f.f[ft.name], ft.digits)}${ft.unit ? ' <span class="hint">' + esc(ft.unit) + '</span>' : ''}</td></tr>`);
+  tb.innerHTML = h;
+}
+function buildCards() {
+  const box = $('charts'); box.innerHTML = '';
+  const names = D.metrics.map(m => m.name);
+  const defaults = ['altitude_ft', 'speed_kt', 'turn_rate_deg_s', 'vertical_rate_fpm'].filter(n => MET[n]);
+  names.forEach(n => { if (defaults.length < SLOTS && !defaults.includes(n)) defaults.push(n); });
+  for (let i = 0; i < SLOTS && i < names.length; i++) {
+    state.slotMetric[i] = defaults[i];
+    const c = document.createElement('div'); c.className = 'card';
+    c.innerHTML = `<select data-i="${i}">${D.metrics.map(m => `<option value="${m.name}">${esc(lbl(m))}</option>`).join('')}</select><canvas id="slot${i}"></canvas>`;
+    c.querySelector('select').value = defaults[i];
+    c.querySelector('select').onchange = e => { state.slotMetric[i] = e.target.value; drawSlot(i); };
+    box.appendChild(c);
+  }
+  const t = document.createElement('div'); t.className = 'card';
+  state.trackMetric = MET.altitude_ft ? 'altitude_ft' : names[0];
+  t.innerHTML = `<select id="trksel">${D.metrics.map(m => `<option value="${m.name}">Track coloured by ${esc(lbl(m))}</option>`).join('')}</select><canvas id="track"></canvas>`;
+  t.querySelector('select').value = state.trackMetric;
+  t.querySelector('select').onchange = e => { state.trackMetric = e.target.value; drawTrack(); };
+  box.appendChild(t);
+}
+function drawSlot(i) {
+  const f = state.sel, m = MET[state.slotMetric[i]], cv = $('slot' + i);
+  if (!f || !m || !cv) return;
+  lineChart(cv, f.t, f.m[m.name], 'Minutes since first fix', lbl(m));
+}
+function drawTrack() { if (state.sel && $('track')) trackChart($('track'), state.sel, state.trackMetric); }
+
+/* ---------- all flights ---------- */
+function featVal(f, name) { return f.f[name]; }
+function drawScatter() {
+  const {ctx, w, h} = prep($('scatter')), xn = $('sx').value, yn = $('sy').value, cn = $('sc').value;
+  const fl = visibleFlights().filter(f => featVal(f, xn) != null && featVal(f, yn) != null);
+  state.scatterPts = []; $('allsub').textContent = `${fl.length} of ${D.flights.length} flights plotted`;
+  const xr = range(fl.map(f => featVal(f, xn)), 0.06), yr = range(fl.map(f => featVal(f, yn)), 0.06);
+  if (!xr || !yr) { message(ctx, w, h, 'No flights have both of these features'); drawLegend(null, null); return; }
+  const {box, sx, sy} = frame(ctx, w, h, xr, yr, lbl(FEAT[xn]), lbl(FEAT[yn]));
+  let cr = null;
+  if (cn !== '_auto') cr = range(fl.map(f => featVal(f, cn)), 0);
+  const colorOf = f => {
+    if (cn === '_auto') return D.hasClusters ? (f.cl == null ? '#9aa4b2' : f.cl === -1 ? '#9aa4b2' : PALETTE[f.cl % PALETTE.length]) : (f.q ? css('--accent') : '#9aa4b2');
+    const v = featVal(f, cn); return v == null || !cr ? '#9aa4b2' : ramp((v - cr[0]) / (cr[1] - cr[0]));
+  };
+  fl.forEach(f => {
+    const x = sx(featVal(f, xn)), y = sy(featVal(f, yn)); state.scatterPts.push({x, y, f});
+    ctx.globalAlpha = 0.8; ctx.fillStyle = colorOf(f); ctx.beginPath(); ctx.arc(x, y, 4, 0, 6.3); ctx.fill();
+    if (D.hasClusters && cn === '_auto' && f.cl === -1) { ctx.strokeStyle = '#6b7686'; ctx.lineWidth = 1; ctx.stroke(); }
+  });
+  ctx.globalAlpha = 1;
+  const p = state.scatterPts.find(p => state.sel && p.f.id === state.sel.id);
+  if (p) { ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(p.x, p.y, 8, 0, 6.3); ctx.stroke(); }
+  drawLegend(cn, cr);
+}
+function drawLegend(cn, cr) {
+  const el = $('legend'); if (cn == null) { el.innerHTML = ''; return; }
+  if (cn === '_auto') {
+    if (D.hasClusters) {
+      const ids = [...new Set(D.flights.map(f => f.cl).filter(c => c != null && c >= 0))].sort((a, b) => a - b);
+      el.innerHTML = ids.map(c => `<span><span class="dot" style="background:${PALETTE[c % PALETTE.length]}"></span>cluster ${c}</span>`).join('') + '<span><span class="dot" style="background:#9aa4b2"></span>outlier / not clustered</span>';
+    } else el.innerHTML = '<span><span class="dot" style="background:var(--accent)"></span>quality-pass</span><span><span class="dot" style="background:#9aa4b2"></span>other</span>';
+  } else if (cr) {
+    el.innerHTML = `<span>${esc(FEAT[cn].label)}: ${fmtTick(cr[0])}</span><span class="bar" style="background:linear-gradient(90deg,${RAMP.join(',')})"></span><span>${fmtTick(cr[1])}</span>`;
+  } else el.innerHTML = '';
+}
+function drawHist() {
+  const {ctx, w, h} = prep($('hist')), name = $('sh').value, fl = visibleFlights();
+  const vals = fl.map(f => featVal(f, name)).filter(v => v != null), r = range(vals, 0);
+  if (!r) { message(ctx, w, h, 'No data'); return; }
+  const nb = Math.max(5, Math.min(25, Math.round(Math.sqrt(vals.length) * 1.5))), bw = (r[1] - r[0]) / nb, counts = new Array(nb).fill(0);
+  vals.forEach(v => counts[Math.min(nb - 1, Math.floor((v - r[0]) / bw))]++);
+  const {box, sx, sy} = frame(ctx, w, h, r, [0, Math.max(...counts) * 1.08], lbl(FEAT[name]), 'Flights');
+  ctx.fillStyle = css('--accent'); ctx.globalAlpha = 0.75;
+  counts.forEach((c, i) => { const x0 = sx(r[0] + i * bw), x1 = sx(r[0] + (i + 1) * bw); ctx.fillRect(x0 + 1, sy(c), Math.max(1, x1 - x0 - 2), box.b - sy(c)); });
+  ctx.globalAlpha = 1;
+  if (state.sel && featVal(state.sel, name) != null) {
+    const x = sx(featVal(state.sel, name)); ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(x, box.t); ctx.lineTo(x, box.b); ctx.stroke();
+    ctx.fillStyle = '#f59e0b'; ctx.textAlign = x > box.r - 60 ? 'right' : 'left'; ctx.textBaseline = 'top'; ctx.fillText('selected', x + (x > box.r - 60 ? -4 : 4), box.t + 2);
+  }
+}
+
+/* ---------- wiring ---------- */
+function drawAll() { for (let i = 0; i < state.slotMetric.length; i++) drawSlot(i); drawTrack(); drawScatter(); drawHist(); }
+function select(id, scroll) {
+  const f = D.flights.find(x => x.id === id); if (!f) return;
+  state.sel = f;
+  $('dtitle').textContent = flightName(f);
+  $('dsub').textContent = [f.type, f.reg, fmtTime(f.start)].filter(Boolean).join(' · ');
+  showFeatures(f);
+  document.querySelectorAll('#flist tbody tr').forEach(tr => {
+    const on = tr.dataset.id === id; tr.classList.toggle('sel', on);
+    if (on && scroll) tr.scrollIntoView({block: 'nearest'});
+  });
+  drawAll();
+}
+function fillSelect(el, items, value) { el.innerHTML = items.map(([v, t]) => `<option value="${v}">${esc(t)}</option>`).join(''); if (value != null) el.value = value; }
+
+function init() {
+  if (!D.flights.length) { $('dtitle').textContent = 'No flights'; return; }
+  const items = D.features.map(f => [f.name, lbl(f)]);
+  const pick = (a, b) => FEAT[a] ? a : (D.features[b] ? D.features[b].name : D.features[0].name);
+  state.listFeat = pick('duration_min', 0);
+  fillSelect($('listfeat'), items, state.listFeat);
+  fillSelect($('sx'), items, pick('airborne_mean_turn_rate_deg_s', 0));
+  fillSelect($('sy'), items, pick('airborne_mean_vertical_rate_fpm', 1));
+  fillSelect($('sc'), [['_auto', D.hasClusters ? 'Cluster' : 'Quality check'], ...items], '_auto');
+  fillSelect($('sh'), items, pick('duration_min', 0));
+  buildCards();
+  $('search').oninput = e => { state.q = e.target.value; buildList(); drawScatter(); drawHist(); };
+  $('qonly').onchange = e => { state.qonly = e.target.checked; buildList(); drawScatter(); drawHist(); };
+  $('listfeat').onchange = e => { state.listFeat = e.target.value; state.sortKey = 'f'; buildList(); };
+  ['sx', 'sy', 'sc'].forEach(i => $(i).onchange = drawScatter);
+  $('sh').onchange = drawHist;
+  document.querySelectorAll('#flist th').forEach(th => th.onclick = () => {
+    const k = th.dataset.k; state.sortDir = state.sortKey === k ? -state.sortDir : 1; state.sortKey = k; buildList();
+  });
+  const cv = $('scatter'), tip = $('tip');
+  const near = e => { const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; let best = null, bd = 100;
+    state.scatterPts.forEach(p => { const d = (p.x - x) ** 2 + (p.y - y) ** 2; if (d < bd) { bd = d; best = p; } }); return best; };
+  cv.onmousemove = e => { const p = near(e); cv.style.cursor = p ? 'pointer' : 'default';
+    if (p) { tip.style.display = 'block'; tip.style.left = e.clientX + 12 + 'px'; tip.style.top = e.clientY + 12 + 'px';
+      tip.textContent = `${flightName(p.f)} — ${fmtNum(featVal(p.f, $('sx').value), 2)}, ${fmtNum(featVal(p.f, $('sy').value), 2)}`; } else tip.style.display = 'none'; };
+  cv.onmouseleave = () => tip.style.display = 'none';
+  cv.onclick = e => { const p = near(e); if (p) select(p.f.id, true); };
+  document.addEventListener('keydown', e => {
+    if (!['ArrowDown', 'ArrowUp'].includes(e.key) || ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement.tagName)) return;
+    const rows = sortedFlights(); if (!rows.length) return; e.preventDefault();
+    let i = rows.findIndex(f => state.sel && f.id === state.sel.id); i = Math.max(0, Math.min(rows.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)));
+    select(rows[i].id, true);
+  });
+  let raf = 0; new ResizeObserver(() => { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => state.sel && drawAll()); }).observe($('right'));
+  const rows = buildList();
+  select((rows.find(f => f.q) || rows[0] || D.flights[0]).id, true);
+}
+init();
+</script>
+</body>
+</html>

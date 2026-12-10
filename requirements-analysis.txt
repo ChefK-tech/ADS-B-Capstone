@@ -1,0 +1,3 @@
+-r requirements.txt
+matplotlib>=3.6      # for the 'plot' command
+scikit-learn>=1.2    # for --cluster

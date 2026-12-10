@@ -84,7 +84,7 @@ def render_html(df: pd.DataFrame, out: Path, title: str = "ADS-B Playback",
         ov = reference.overlays(airport)
     payload = build_payload(df, airport=airport, tows=tows, overlays=ov)
     data = json.dumps(payload, separators=(",", ":")).replace("</", "<\\/")
-    html = TEMPLATE.read_text().replace("/*__DATA__*/null", data).replace("__TITLE__", title)
+    html = TEMPLATE.read_text(encoding="utf-8").replace("/*__DATA__*/null", data).replace("__TITLE__", title)
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(html)
+    out.write_text(html, encoding="utf-8")
     return out

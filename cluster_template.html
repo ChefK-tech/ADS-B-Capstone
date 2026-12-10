@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__</title>
+<style>
+:root{--bg:#f7f8fa;--panel:#fff;--text:#1f2937;--muted:#6b7280;--line:#d9dde3;--grid:#eceff3;--accent:#2563eb}
+@media (prefers-color-scheme:dark){:root{--bg:#111418;--panel:#1a1f26;--text:#e5e7eb;--muted:#9aa3af;--line:#2d3540;--grid:#242b34;--accent:#60a5fa}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.4 system-ui,sans-serif}
+header{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;padding:10px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
+h1{font-size:16px;margin:0 8px 0 0}label{color:var(--muted);font-size:12px;display:flex;flex-direction:column;gap:2px}
+select,button{font:inherit;padding:5px 8px;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:6px;max-width:300px}
+button{cursor:pointer}a.nav{margin-left:auto;color:var(--accent);text-decoration:none}
+main{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:12px;padding:12px 16px;align-items:start}
+#cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(420px,1fr));gap:12px}
+@media (max-width:1100px){main{grid-template-columns:1fr}}
+h3.sec{margin:6px 0 -4px;font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;grid-column:1/-1}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px}
+.card h2{font-size:14px;margin:0 0 2px}.sub{color:var(--muted);font-size:12px;min-height:34px}
+canvas{width:100%;height:300px;display:block;margin-top:6px;border-radius:4px}
+.legend{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:6px;font-size:12px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:4px;vertical-align:-1px}
+#detail table{border-collapse:collapse;width:100%;font-size:12px}#detail td{padding:2px 4px;border-bottom:1px solid var(--grid)}
+#detail td:last-child{text-align:right;font-variant-numeric:tabular-nums}#detail{max-height:640px;overflow:auto}
+#tip{position:fixed;pointer-events:none;background:#111;color:#fff;padding:3px 7px;border-radius:4px;font-size:12px;display:none;z-index:5}
+.msg{padding:40px 10px;color:var(--muted);text-align:center}
+</style></head><body>
+<header>
+  <h1>__TITLE__</h1>
+  <label>X feature<select id="fx"></select></label>
+  <label>Y feature<select id="fy"></select></label>
+  <button id="swap" title="Swap X and Y">⇄ swap</button>
+  <span id="info" class="sub" style="min-height:0"></span>
+  <a class="nav" id="maplink" href="__MAP_LINK__">← Geographic flights</a>
+</header>
+<main>
+  <div id="cards"></div>
+  <section class="card" id="detail"><h2>Flight</h2><div class="sub">Click a point to see that flight's features.</div></section>
+</main>
+<div id="tip"></div>
+<script>
+const D = /*__DATA__*/null;
+const $ = id => document.getElementById(id);
+const PAL = ["#1f77b4","#ff7f0e","#2ca02c","#d62728","#9467bd","#8c564b","#e377c2","#7f7f7f","#bcbd22","#17becf"];
+const OTHER = "#9aa0a6";
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const FE = D.features, FL = D.flights;
+if (!$("maplink").getAttribute("href")) $("maplink").style.display = "none";
+
+FE.forEach((f, i) => { for (const id of ["fx", "fy"]) { const o = document.createElement("option");
+  o.value = i; o.textContent = f.label + (f.unit ? " (" + f.unit + ")" : ""); $(id).appendChild(o); } });
+const pick = n => { const i = FE.findIndex(f => f.name === n); return i < 0 ? null : i; };
+let sx = pick("max_turn_rate_speed_deg_s") ?? 0, sy = pick("deviation_1_max_deg") ?? Math.min(1, FE.length - 1);
+if (sx === sy) sy = (sx + 1) % FE.length;
+$("fx").value = sx; $("fy").value = sy;
+let selected = -1, hits = {}, state = null;
+
+// ---- the models, in display order -----------------------------------------------------------------------
+const MODELS = [
+  {id: "gmm", title: "GMM", note: "unsupervised clusters", sec: "Unsupervised"},
+  {id: "kmeans", title: "K-Means", note: "unsupervised clusters"},
+  {id: "dbscan", title: "DBSCAN", note: "density clusters, no boundary"},
+  {id: "iforest", title: "Isolation Forest", note: "outlier detection"},
+  {id: "qda", title: "QDA", note: "supervised, one class per label", sec: "Supervised (learn the aircraft labels)"},
+  {id: "svm", title: "SVM", note: "supervised, RBF kernel"},
+  {id: "gboost", title: "Gradient Boosting", note: "supervised, 60 trees of depth 3"},
+];
+const SHOWN = MODELS.filter(m => (D.shown || ["gmm", "qda"]).includes(m.id));
+for (const m of SHOWN) {
+  if (m.sec) { const h = document.createElement("h3"); h.className = "sec"; h.textContent = m.sec; $("cards").appendChild(h); }
+  const c = document.createElement("section"); c.className = "card";
+  c.innerHTML = `<h2>${m.title} <small style="font-weight:400;color:var(--muted)">(${m.note})</small></h2><div class="sub" id="s_${m.id}"></div><canvas id="c_${m.id}"></canvas><div class="legend" id="l_${m.id}"></div>`;
+  $("cards").appendChild(c);
+}
+
+// ---- models in the (x, y) order the user picked ----------------------------------------------------------
+function modelFor(i, j) {
+  const m = D.models[(i < j ? i + "," + j : j + "," + i)];
+  if (!m) return null;
+  if (i < j) return Object.assign({}, m, {swapped: false});
+  const out = Object.assign({}, m, {swapped: true});
+  if (m.g) out.g = m.g.map(c => [c[0], c[2], c[1], c[5], c[4], c[3]]);
+  if (m.q) out.q = m.q.map(c => [c[0], c[1], c[3], c[2], c[6], c[5], c[4]]);
+  if (m.km) out.km = Object.assign({}, m.km, {c: m.km.c.map(c => [c[1], c[0]]), sd: [m.km.sd[1], m.km.sd[0]]});
+  return out;
+}
+function comps(rows) {                          // rows: [w or prior, mx, my, sxx, sxy, syy]
+  return rows.map(r => { const [w, mx, my, a, b, c] = r, det = a * c - b * b;
+    return {lw: Math.log(w) - Math.log(2 * Math.PI) - 0.5 * Math.log(det), mx, my, i0: c / det, i1: -b / det, i2: a / det}; });
+}
+function best(cs, x, y) { let bi = 0, bv = -Infinity;
+  for (let k = 0; k < cs.length; k++) { const c = cs[k], dx = x - c.mx, dy = y - c.my;
+    const v = c.lw - 0.5 * (c.i0 * dx * dx + 2 * c.i1 * dx * dy + c.i2 * dy * dy); if (v > bv) { bv = v; bi = k; } }
+  return bi; }
+function nearestCentre(km, x, y) { let bi = 0, bd = Infinity;
+  km.c.forEach((c, k) => { const dx = (x - c[0]) / km.sd[0], dy = (y - c[1]) / km.sd[1], d = dx * dx + dy * dy; if (d < bd) { bd = d; bi = k; } });
+  return bi; }
+function gridRegion(g, gs, b, swapped) {        // g: one character per cell (chr(48 + id)), top row first
+  const [gx, gy] = gs;
+  return (x, y) => { if (swapped) { const t = x; x = y; y = t; }
+    let c = Math.floor((x - b[0]) / (b[1] - b[0]) * gx), r = Math.floor((b[3] - y) / (b[3] - b[2]) * gy);
+    c = Math.max(0, Math.min(gx - 1, c)); r = Math.max(0, Math.min(gy - 1, r));
+    return g.charCodeAt(r * gx + c) - 48; };
+}
+const fmt = (v, f) => v == null ? "—" : (+v).toFixed(f.digits ?? 2);
+const pct = v => v == null ? "n/a" : (v * 100).toFixed(0) + "%";
+const nice = (lo, hi, n) => { const r = (hi - lo) || 1, raw = r / n, p = Math.pow(10, Math.floor(Math.log10(raw)));
+  const s = [1, 2, 2.5, 5, 10].map(m => m * p).find(v => v >= raw); const out = [];
+  for (let t = Math.ceil(lo / s) * s; t <= hi + 1e-9; t += s) out.push(+t.toPrecision(10)); return out; };
+
+// ---- drawing ----------------------------------------------------------------------------------------------
+function draw(canvas, view, region, colorOf, pts, marks) {
+  const dpr = window.devicePixelRatio || 1, W = canvas.clientWidth, H = canvas.clientHeight;
+  canvas.width = W * dpr; canvas.height = H * dpr;
+  const g = canvas.getContext("2d"); g.scale(dpr, dpr);
+  const L = 54, R = 10, T = 8, B = 38, pw = W - L - R, ph = H - T - B;
+  const X = v => L + (v - view.x0) / (view.x1 - view.x0) * pw, Y = v => T + ph - (v - view.y0) / (view.y1 - view.y0) * ph;
+  const cell = 2, cw = Math.ceil(pw / cell), ch = Math.ceil(ph / cell), reg = new Int16Array(cw * ch);
+  if (region) for (let r = 0; r < ch; r++) for (let c = 0; c < cw; c++)
+    reg[r * cw + c] = region(view.x0 + (c + .5) * cell / pw * (view.x1 - view.x0), view.y1 - (r + .5) * cell / ph * (view.y1 - view.y0));
+  const img = g.createImageData(cw, ch);
+  if (region) for (let r = 0; r < ch; r++) for (let c = 0; c < cw; c++) { const k = reg[r * cw + c], p = 4 * (r * cw + c);
+    const col = colorOf(k);
+    const edge = (c + 1 < cw && reg[r * cw + c + 1] !== k) || (r + 1 < ch && reg[(r + 1) * cw + c] !== k);
+    if (edge) { img.data.set([30, 30, 30, 230], p); } else if (col) { const n = parseInt(col.slice(1), 16); img.data.set([n >> 16, n >> 8 & 255, n & 255, 46], p); } }
+  const off = document.createElement("canvas"); off.width = cw; off.height = ch; off.getContext("2d").putImageData(img, 0, 0);
+  g.imageSmoothingEnabled = false; g.drawImage(off, L, T, cw * cell, ch * cell);
+  g.font = "11px system-ui"; g.lineWidth = 1; g.strokeStyle = css("--line"); g.strokeRect(L + .5, T + .5, pw, ph);
+  g.fillStyle = css("--muted"); g.textAlign = "center"; for (const t of nice(view.x0, view.x1, 5)) { const x = X(t); g.fillText(+t.toPrecision(6), x, T + ph + 14);
+    g.beginPath(); g.moveTo(x, T + ph); g.lineTo(x, T + ph + 4); g.stroke(); }
+  g.textAlign = "right"; for (const t of nice(view.y0, view.y1, 5)) { const y = Y(t); g.fillText(+t.toPrecision(6), L - 6, y + 4);
+    g.beginPath(); g.moveTo(L - 4, y); g.lineTo(L, y); g.stroke(); }
+  g.fillStyle = css("--text"); g.textAlign = "center";
+  g.fillText(view.xl, L + pw / 2, H - 6); g.save(); g.translate(12, T + ph / 2); g.rotate(-Math.PI / 2); g.fillText(view.yl, 0, 0); g.restore();
+  const hl = []; hits[canvas.id] = [];
+  pts.forEach(p => { const x = X(p.x), y = Y(p.y); hits[canvas.id].push({x, y, i: p.i});
+    g.beginPath(); g.arc(x, y, 3.6, 0, 7); g.fillStyle = p.c; g.fill(); g.lineWidth = .8; g.strokeStyle = "rgba(0,0,0,.55)"; g.stroke();
+    if (p.i === selected) hl.push([x, y]); });
+  (marks || []).forEach(m => { const x = X(m[0]), y = Y(m[1]); g.lineWidth = 3; g.strokeStyle = "#111"; g.beginPath();
+    g.moveTo(x - 7, y - 7); g.lineTo(x + 7, y + 7); g.moveTo(x - 7, y + 7); g.lineTo(x + 7, y - 7); g.stroke(); });
+  hl.forEach(([x, y]) => { g.beginPath(); g.arc(x, y, 8, 0, 7); g.lineWidth = 2.5; g.strokeStyle = css("--text"); g.stroke(); });
+}
+const dot = (c, text) => `<span><i style="background:${c}"></i>${text}</span>`;
+const clusterColour = k => PAL[k % PAL.length];
+
+function render() {
+  const i = +$("fx").value, j = +$("fy").value; sx = i; sy = j;
+  const fx = FE[i], fy = FE[j], ids = SHOWN.map(m => m.id);
+  const say = (id, text) => { $("s_" + id).textContent = text; $("l_" + id).innerHTML = "";
+    const c = $("c_" + id); c.getContext("2d").clearRect(0, 0, c.width, c.height); hits["c_" + id] = []; };
+  for (const id of ids) hits["c_" + id] = [];
+  const blank = text => ids.forEach(id => say(id, text));
+  if (i === j) { blank("Pick two different features."); return; }
+  const m = modelFor(i, j);
+  const pts = [];
+  D.x.forEach((row, k) => { if (row[i] != null && row[j] != null) pts.push({i: k, x: row[i], y: row[j]}); });
+  $("info").textContent = pts.length + " of " + FL.length + " flights have both features";
+  if (!m) { blank("Not enough flights have both of these features to fit a model."); return; }
+  const b = m.b, sw = m.swapped;
+  const xs = pts.map(p => p.x), ys = pts.map(p => p.y), px = (Math.max(...xs) - Math.min(...xs) || 1) * .08, py = (Math.max(...ys) - Math.min(...ys) || 1) * .08;
+  const view = Object.assign(b ? (sw ? {x0: b[2], x1: b[3], y0: b[0], y1: b[1]} : {x0: b[0], x1: b[1], y0: b[2], y1: b[3]})
+    : {x0: Math.min(...xs) - px, x1: Math.max(...xs) + px, y0: Math.min(...ys) - py, y1: Math.max(...ys) + py},
+    {xl: fx.label + (fx.unit ? " (" + fx.unit + ")" : ""), yl: fy.label + (fy.unit ? " (" + fy.unit + ")" : "")});
+  const ari = v => v != null ? " Agreement with the labels (adjusted Rand index): " + v.toFixed(2) + "." : "";
+  const countBy = (arr, n) => { const c = new Array(n).fill(0); arr.forEach(k => { if (k >= 0) c[k]++; }); return c; };
+  const clusterLegend = (cnt, extra) => cnt.map((n, k) => dot(clusterColour(k), `cluster ${k} (${n}${extra ? extra(k) : ""})`)).join("");
+  const has = id => ids.includes(id);
+
+  if (has("gmm") && m.g) {
+    const gc = comps(m.g), ks = pts.map(p => best(gc, p.x, p.y)), cnt = countBy(ks, gc.length);
+    draw($("c_gmm"), view, (x, y) => best(gc, x, y), clusterColour, pts.map((p, n) => ({...p, c: clusterColour(ks[n])})));
+    $("s_gmm").textContent = "Fitted on " + m.n + " flights, " + gc.length + " clusters." + ari(m.ari);
+    $("l_gmm").innerHTML = clusterLegend(cnt, k => ", weight " + (m.g[k][0] * 100).toFixed(0) + "%");
+  } else if (has("gmm")) say("gmm", "Not fitted for this pair.");
+
+  if (has("kmeans") && m.km) {
+    const ks = pts.map(p => nearestCentre(m.km, p.x, p.y)), cnt = countBy(ks, m.km.c.length);
+    draw($("c_kmeans"), view, (x, y) => nearestCentre(m.km, x, y), clusterColour, pts.map((p, n) => ({...p, c: clusterColour(ks[n])})), m.km.c);
+    $("s_kmeans").textContent = "Fitted on " + m.n + " flights, " + m.km.c.length + " clusters (black crosses are the centres)." + ari(m.km.ari);
+    $("l_kmeans").innerHTML = clusterLegend(cnt);
+  } else if (has("kmeans")) say("kmeans", "Not fitted for this pair.");
+
+  if (has("dbscan") && m.db) {
+    const lab = m.db.l, noise = "#9aa0a6", cnt = countBy(lab, m.db.nc);
+    draw($("c_dbscan"), view, null, null, pts.map((p, n) => ({...p, c: lab[n] < 0 ? noise : clusterColour(lab[n])})));
+    $("s_dbscan").textContent = m.db.nc + " cluster(s) and " + m.db.nn + " noise point(s) (eps " + m.db.eps + " in standardised units, min " + m.db.ms + " flights). DBSCAN has no boundary to draw." + ari(m.db.ari);
+    $("l_dbscan").innerHTML = clusterLegend(cnt) + dot(noise, `noise (${m.db.nn})`);
+  } else if (has("dbscan")) say("dbscan", "Not fitted for this pair.");
+
+  if (has("iforest") && m.if) {
+    const f = m.if.f, out = "#d62728", norm = "#5b7db1";
+    draw($("c_iforest"), view, gridRegion(m.if.g, m.gs, b, sw), k => k ? out : null, pts.map((p, n) => ({...p, c: f[n] ? out : norm})));
+    $("s_iforest").textContent = m.if.n + " of " + m.n + " flights flagged as outliers (expected outlier share " + (m.if.c * 100).toFixed(0) + "%). The red area is where a flight would be flagged.";
+    $("l_iforest").innerHTML = dot(norm, `normal (${m.n - m.if.n})`) + dot(out, `outlier (${m.if.n})`);
+  } else if (has("iforest")) say("iforest", "Not fitted for this pair.");
+
+  // supervised models share the class colours (the kept classes, in the order the models were trained)
+  const kept = (m.q || []).map(r => r[0]);
+  const supervised = (id, label) => {
+    if (!has(id)) return;
+    if (!label || kept.length < 2) { say(id, "No label has enough flights for this model (need at least two classes with enough flights)."); return; }
+    const colourOf = ci => { const s = kept.indexOf(ci); return s < 0 ? OTHER : PAL[s % PAL.length]; }, qcnt = {};
+    const qp = pts.map(p => { const c = FL[p.i].label; qcnt[c] = (qcnt[c] || 0) + 1; return {...p, c: colourOf(D.classes.indexOf(c))}; });
+    draw($("c_" + id), view, label.region, k => PAL[k % PAL.length], qp);
+    $("s_" + id).textContent = "Fitted on " + kept.length + " classes. Training accuracy " + pct(label.acc) + ", cross-validated accuracy " + pct(label.cv) + ".";
+    $("l_" + id).innerHTML = kept.map((ci, s) => dot(PAL[s % PAL.length], `${D.classes[ci]} (${qcnt[D.classes[ci]] || 0})`)).join("") +
+      (pts.some(p => !kept.includes(D.classes.indexOf(FL[p.i].label))) ? dot(OTHER, "other (too few flights)") : "");
+  };
+  const qc = m.q ? comps(m.q.map(r => r.slice(1))) : null;
+  supervised("qda", qc && {region: (x, y) => best(qc, x, y), acc: m.acc, cv: m.cv});
+  supervised("svm", m.sv && {region: gridRegion(m.sv.g, m.gs, b, sw), acc: m.sv.acc, cv: m.sv.cv});
+  supervised("gboost", m.gb && {region: gridRegion(m.gb.g, m.gs, b, sw), acc: m.gb.acc, cv: m.gb.cv});
+}
+
+// ---- interaction ------------------------------------------------------------------------------------------
+function nearest(id, ev) { const r = $(id).getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top;
+  let b = null, bd = 100; for (const h of hits[id]) { const d = (h.x - x) ** 2 + (h.y - y) ** 2; if (d < bd) { bd = d; b = h; } } return b; }
+for (const id of SHOWN.map(m => "c_" + m.id)) {
+  $(id).addEventListener("mousemove", ev => { const h = nearest(id, ev), t = $("tip");
+    if (!h) { t.style.display = "none"; return; } const f = FL[h.i];
+    t.textContent = (f.cs || f.icao) + (f.type ? " · " + f.type : "") + " · " + f.id; t.style.left = ev.clientX + 12 + "px"; t.style.top = ev.clientY + 12 + "px"; t.style.display = "block"; });
+  $(id).addEventListener("mouseleave", () => $("tip").style.display = "none");
+  $(id).addEventListener("click", ev => { const h = nearest(id, ev); if (h) { selected = h.i; detail(); render(); } });
+}
+function detail() {
+  const f = FL[selected]; let h = `<h2>${f.cs || f.icao}</h2><div class="sub">${f.type || "unknown type"} · label: ${f.label}<br>${f.id}</div><table>`;
+  FE.forEach((e, k) => { const v = D.x[selected][k]; h += `<tr><td>${e.label}</td><td>${fmt(v, e)}${v != null && e.unit ? " " + e.unit : ""}</td></tr>`; });
+  $("detail").innerHTML = h + "</table>";
+}
+$("fx").onchange = $("fy").onchange = render;
+$("swap").onclick = () => { const a = $("fx").value; $("fx").value = $("fy").value; $("fy").value = a; render(); };
+window.addEventListener("resize", render);
+render();
+</script></body></html>

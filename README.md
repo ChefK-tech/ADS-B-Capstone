@@ -91,8 +91,105 @@ Times can be Unix seconds or milliseconds, or ISO dates. A separate date column 
 - OpenSky track altitudes are coarse, roughly in 1,000 ft steps.
 - OpenSky assigns arrival airports late, often hours after landing.
 
+## Analysing flights (features, graphs, all-flights view)
+`analyze` turns the same data into per-flight numbers (duration, speeds, turn rate, climb rate, ...) and an
+interactive dashboard. It works on anything `render` accepts, including the folders `fetch_day.py` writes.
+
+```bash
+python3 adsb_playback.py analyze data/globe/2026-10-08/KCOS --airport KCOS --open
+python3 adsb_playback.py analyze logs/ --cluster --csv features.csv      # also cluster flights, export a table
+```
+The dashboard is one offline HTML file:
+- **Flight list** (left): search, sort, filter to quality-pass flights, pick which feature to show. Up/Down keys step through it.
+- **Selected flight:** every feature, four time-series charts (each has a dropdown to switch metric), and the
+  track coloured by any metric.
+- **All flights:** scatter plot (choose X, Y and colour), histogram, click a point to select that flight.
+
+Matplotlib versions, including your own plots (`pip install -r requirements-analysis.txt` first):
+```bash
+python3 adsb_playback.py plot --list                                   # plots, metrics and features available
+python3 adsb_playback.py plot folder/ --plot overview --flight UAL1234 # one flight; --save out.png to write a file
+python3 adsb_playback.py plot folder/ --plot scatter --x max_speed_kt --y duration_min --cluster
+```
+Flights are split wherever an aircraft has no fix for 30 minutes (`--split-gap`). Altitude on the ground is left
+blank so a takeoff from a high airfield doesn't look like a 6,000 ft climb. The "quality-pass" flag
+(100+ fixes, 10+ minutes, mostly valid turn rates, no gap over 5 minutes) only marks flights, nothing is removed;
+for short airport flights lower the thresholds (see `my_features.py`).
+
+### Heading targets, deviations and `180_turns`
+These are defined in `my_features.py` and are added to every position fix (the CSV from `--fixes-csv`) and
+to every flight (the feature table). "Heading" is the reported ground track; the *final point* and *launch
+point* are a flight's last and first fix.
+
+| Column | Meaning |
+|---|---|
+| `dynamic_heading_deg` | ideal bearing from the current fix to the flight's final point (blank within 0.5 nm of it) |
+| `dynamic_diff_deg` | dynamic heading minus current heading, -180 to +180 |
+| `dynamic_max_abs_diff_deg` | the flight's largest absolute dynamic difference (unweighted), copied onto every fix |
+| `launch_distance_nm`, `deviation_weight` | distance from the launch point (first fix), and the sigmoid weight for it: `1/(1+exp(-(d - 3)/1))`, about 0 at launch and rising to 1 (`WEIGHT_MIDPOINT_NM`, `WEIGHT_SCALE_NM`) |
+| `deviation_1_deg` | Deviation 1 at each fix = weight x \|dynamic difference\| |
+| `deviation_1_max_deg`, `deviation_1_mean_deg` | the flight's maximum and average Deviation 1 (airborne fixes), on every fix and as per-flight features |
+| `static_heading_deg`, `static_diff_deg`, `static_max_abs_diff_deg` | the same steps using one fixed bearing from the launch point to the final point |
+| `deviation_2_deg`, `deviation_2_max_deg`, `deviation_2_mean_deg` | Deviation 2 (weight x \|static difference\|) and its flight maximum and average |
+| `180_turns` (per flight) | how many separate stretches the dynamic difference reached `TURN_AROUND_DEG` (150) or more |
+
+### Two linked pages: flights and clustering
+```bash
+python3 adsb_playback.py explore data/globe/2026-10-08/KCOS --airport KCOS --open
+python3 adsb_playback.py explore folder/ --clusters 4 --fixes-csv fixes.csv --csv flights.csv
+```
+This writes a folder with `map.html` (each aircraft's geographic flight, with the playback map described above)
+and `clusters.html`; each links to the other. On the clustering page, pick any two flight features for X and Y and
+seven models are drawn side by side. Click a point to see that flight's features.
+
+| Model | Kind | What the card shows |
+|---|---|---|
+| GMM | unsupervised | cluster regions and boundaries |
+| K-Means | unsupervised | nearest-centre regions, with the centres marked |
+| DBSCAN | unsupervised | each flight coloured by cluster, noise in grey. DBSCAN has no boundary, so none is drawn |
+| Isolation Forest | unsupervised outlier detection | the region where a flight would be flagged, and which flights are |
+| QDA, SVM (RBF), Gradient Boosting | supervised | class regions learned from the labels (aircraft type, or whatever `aircraft_class()` in `my_features.py` returns), with training and cross-validated accuracy |
+
+Useful options: `--clusters N` (GMM and K-Means), `--eps` / `--min-samples` (DBSCAN, in standardised units),
+`--outlier-fraction` (Isolation Forest), and `--models gmm,qda,...` to fit only some models. Every pair of
+features is fitted when the page is built, which takes a minute or more for the default feature list (fewer features
+or fewer models is faster), and switching pairs on the page is instant. SVM, Gradient Boosting and Isolation
+Forest are stored as a coarse decision grid per pair, so their boundaries are slightly stepped.
+
+### Efficiency
+`efficiency` = distance actually flown / the shortest (great-circle) distance from the flight's first fix to its
+last. 1.0 is a perfectly direct flight, 2.0 means it flew twice as far as the straight line. It is blank when the
+flight ends within 0.5 nm of where it began (a closed pattern has no meaningful ratio; change
+`EFFICIENCY_MIN_STRAIGHT_NM`). The shortest distance alone is available as `straight_line_distance_nm` (add it
+to `SELECTED_FEATURES` to show it).
+
+### Choosing which features are shown
+`SELECTED_FEATURES` at the bottom of `my_features.py` is the list of per-flight features kept in the dashboard,
+the CSVs and the clustering page. Add a name to bring a feature back, delete a line to drop it, or set the
+list to `None` to keep everything. The per-fix calculations they depend on are always computed, and the
+`quality_pass` flag is still calculated from the full set of built-in checks.
+
+### Adding your own features and graphs
+Edit **`my_features.py`**; it is loaded automatically and you never need to touch another file.
+- `@fix_metric`: a number for every position fix. It appears in every chart dropdown.
+- `@flight_feature`: a number for each flight. It appears in the feature table, the scatter axes and the histogram.
+- `@custom_plot`: your own matplotlib figure, run with `plot --plot NAME`.
+
+```python
+from features import fix_metric, flight_feature
+
+@fix_metric("speed_mph", "Ground speed", "mph")
+def speed_mph(df, ctx):                      # df: every flight's fixes; return one value per row
+    return df["speed_kt"] * 1.15078
+
+@flight_feature("max_speed_mph", "Max ground speed", "mph", digits=0)
+def max_speed_mph(g, ctx):                   # g: ONE flight's fixes; return one number
+    return g["speed_mph"].max()
+```
+The comments at the top of `my_features.py` list the columns available. Built-in definitions are in `features.py`.
+
 ## Tests
 ```bash
 python3 -m unittest discover -s tests -v
 ```
-The tests run offline and cover the file loaders, data cleaning, airport departure/arrival classification, tow detection and HTML rendering.
+The tests run offline and cover the file loaders, data cleaning, airport departure/arrival classification, tow detection, HTML rendering, and the feature calculations (`tests/test_analysis.py`).

@@ -10,6 +10,9 @@ Examples
   python adsb_playback.py render data/lax.csv -o lax.html --open
   python adsb_playback.py view ~/Downloads/some_export.csv --airport KAFF
   python adsb_playback.py find-airport "colorado springs"
+  python adsb_playback.py analyze data/globe/2026-10-08/KCOS --airport KCOS --open     # per-flight features dashboard
+  python adsb_playback.py explore data/globe/2026-10-08/KCOS --airport KCOS --open   # flights map + clustering page
+  python adsb_playback.py plot data/globe/2026-10-08/KCOS --airport KCOS --plot overview --flight UAL1234
 """
 from __future__ import annotations
 
@@ -51,6 +54,7 @@ def _render(df: pd.DataFrame, out: Path, title: str, open_: bool, airport: dict 
     print(f"wrote {path} ({path.stat().st_size / 1024:.0f} KB)")
     if open_:
         webbrowser.open(path.resolve().as_uri())
+    return path
 
 
 def cmd_fetch(a):
@@ -97,7 +101,8 @@ def cmd_airport(a):
     _render(df, out.with_suffix(".html"), f"{ap['icao']} traffic", a.open, ap)
 
 
-def cmd_render(a):
+def _load_filtered(a) -> pd.DataFrame:
+    """Load every input (files, folders, archives), normalize, and apply --icao/--callsign/--start/--end."""
     print("Loading data...", flush=True)
     df = pd.concat([loaders.load_path(f) for f in a.inputs], ignore_index=True)
     df = sources.normalize(df)
@@ -113,11 +118,188 @@ def cmd_render(a):
     if df.empty:
         sys.exit("nothing left to render after filtering")
     print(f"loaded {_summary(df)}")
+    return df
+
+
+def cmd_render(a):
+    df = _load_filtered(a)
     first = Path(a.inputs[0])
     out = Path(a.output) if a.output else (first.parent / f"{first.name}.html" if first.is_dir()
                                            else first.with_suffix(".html"))
     ap = sources.lookup_airport(a.airport) if a.airport else None
     _render(df, out, a.title or out.stem, a.open, ap, enrich=not a.no_enrich, overlays=not a.no_overlays)
+
+
+def _analyze_data(a):
+    """Shared by `analyze` and `plot`: load, compute every feature, optionally cluster."""
+    import features
+
+    df = _load_filtered(a)
+    ap = sources.lookup_airport(a.airport) if a.airport else None
+    fixes, table = features.compute(df, ap, a.split_gap * 60, a.min_fixes)
+    if getattr(a, "cluster", False):
+        cols = a.cluster_features.split(",") if a.cluster_features else None
+        table["cluster"] = features.cluster_flights(table, cols, a.eps, a.min_samples)
+        n = table["cluster"].dropna()
+        print(f"clustering: {(n >= 0).sum()} flights in {n[n >= 0].nunique()} cluster(s), {(n == -1).sum()} outliers")
+    print(f"analyzed {len(table)} flights ({int(table['quality_pass'].sum())} pass the quality check)")
+    return fixes, table, ap
+
+
+def cmd_analyze(a):
+    import dashboard
+
+    fixes, table, ap = _analyze_data(a)
+    first = Path(a.inputs[0])
+    out = Path(a.output) if a.output else (first.parent / f"{first.name}_analysis.html" if first.is_dir()
+                                           else first.with_name(first.stem + "_analysis.html"))
+    if a.csv:
+        Path(a.csv).parent.mkdir(parents=True, exist_ok=True)
+        table.to_csv(a.csv)
+        print(f"wrote {a.csv} (one row per flight, {table.shape[1]} columns)")
+    if a.fixes_csv:
+        _write_fixes_csv(fixes, a.fixes_csv)
+    if a.combined_csv:
+        _write_combined_csv(fixes, table, a.combined_csv, a.point_metrics)
+    path = dashboard.build_dashboard(fixes, table, out, a.title or out.stem, ap, a.max_points)
+    print(f"wrote {path} ({path.stat().st_size / 1024:.0f} KB)")
+    if a.open:
+        webbrowser.open(path.resolve().as_uri())
+
+
+HEADING_COLUMNS = ["dynamic_heading_deg", "dynamic_diff_deg", "static_heading_deg", "static_diff_deg",
+                   "deviation_weight", "deviation_1_deg", "deviation_2_deg"]
+ADSB_COLUMNS = ["flight_id", "time", "time_utc", "icao24", "callsign", "type", "reg", "lat", "lon",
+                "alt_ft", "speed_kt", "track_deg"]
+
+
+def _write_combined_csv(fixes: pd.DataFrame, table: pd.DataFrame, path: str, point_metrics: bool = False) -> None:
+    """One CSV: every ADS-B position fix, with the features of its flight repeated on each row.
+    Columns: the raw ADS-B data, the per-fix heading and deviation columns (HEADING_COLUMNS), then the
+    per-flight features. With point_metrics, every other per-fix metric (vertical rate, turn rate, ...) too."""
+    import features
+
+    d = fixes.copy()
+    d["time_utc"] = pd.to_datetime(d["time"], unit="s", utc=True).dt.strftime("%Y-%m-%d %H:%M:%S")
+    raw = [c for c in ADSB_COLUMNS if c in d.columns]
+    pm = [c for c in (list(features.FIX_METRICS) if point_metrics else HEADING_COLUMNS) if c in d.columns]
+    feat = table.drop(columns=[c for c in table.columns if c in raw or c in ("desc", "category")], errors="ignore")
+    feat.index.name = "flight_id"
+    out = d[raw + pm].merge(feat, left_on="flight_id", right_index=True, how="inner")
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    out.sort_values(["flight_id", "time"]).to_csv(path, index=False)
+    print(f"wrote {path} ({len(out):,} rows = ADS-B fixes of {len(feat)} flights, {out.shape[1]} columns)")
+
+
+def _write_fixes_csv(fixes: pd.DataFrame, path: str) -> None:
+    """The per-point dataset: every fix with all metric columns (dynamic/static heading, differences, ...)."""
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    fixes.to_csv(path, index=False)
+    print(f"wrote {path} (one row per position fix, {fixes.shape[1]} columns)")
+
+
+def cmd_explore(a):
+    """Two linked pages: the geographic flight of each aircraft, and the GMM/QDA clustering models."""
+    import clusters
+    import features
+
+    clusters.require_sklearn()                         # before any slow work
+    df = _load_filtered(a)
+    ap = sources.lookup_airport(a.airport) if a.airport else None
+    if not a.no_enrich:
+        df = reference.enrich_aircraft(df)            # fills aircraft type (the QDA labels) when the data lacks it
+    fixes, table = features.compute(df, ap, a.split_gap * 60, a.min_fixes)
+    print(f"analyzed {len(table)} flights")
+    try:
+        import my_features
+        label_fn = getattr(my_features, "aircraft_class", None)
+    except ImportError:
+        label_fn = None
+
+    first = Path(a.inputs[0])
+    out = Path(a.output) if a.output else first.parent / (first.name if first.is_dir() else first.stem + "_explore")
+    if not a.output and first.is_dir():
+        out = first.parent / f"{first.name}_explore"
+    out.mkdir(parents=True, exist_ok=True)
+    title = a.title or out.name
+
+    map_path = _render(fixes, out / "map.html", title + " - flights", False, ap, enrich=not a.no_enrich)
+    link = ('<a href="clusters.html" style="position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:99999;'
+            'padding:6px 12px;background:#1f2937;color:#fff;border-radius:6px;font:13px system-ui,sans-serif;'
+            'text-decoration:none;box-shadow:0 1px 4px rgba(0,0,0,.4)">Clustering models \u2192</a>')
+    html = map_path.read_text(encoding="utf-8")
+    map_path.write_text(html.replace("</body>", link + "</body>", 1) if "</body>" in html else html + link,
+                        encoding="utf-8")
+
+    models = tuple(m.strip() for m in a.models.split(",") if m.strip())
+    bad = [m for m in models if m not in clusters.ALL_MODELS]
+    if bad:
+        sys.exit(f"unknown model(s) {bad}; choose from {', '.join(clusters.ALL_MODELS)}")
+    print("Fitting " + ", ".join(models) + " for every pair of features (this can take a few minutes)...")
+    cpath = clusters.build_page(table, out / "clusters.html", title + " - clustering", map_link="map.html",
+                                label_fn=label_fn, k=a.clusters, models=models, eps=a.eps,
+                                min_samples=a.min_samples, outlier_fraction=a.outlier_fraction)
+    print(f"wrote {cpath} ({cpath.stat().st_size / 1024:.0f} KB)")
+    if a.csv:
+        Path(a.csv).parent.mkdir(parents=True, exist_ok=True)
+        table.to_csv(a.csv)
+        print(f"wrote {a.csv} (one row per flight, {table.shape[1]} columns)")
+    if a.fixes_csv:
+        _write_fixes_csv(fixes, a.fixes_csv)
+    if a.combined_csv:
+        _write_combined_csv(fixes, table, a.combined_csv, a.point_metrics)
+    if a.open:
+        webbrowser.open(map_path.resolve().as_uri())
+
+
+def cmd_plot(a):
+    import features
+
+    features.load_custom()
+    if a.save:
+        import matplotlib
+        matplotlib.use("Agg")           # draw to a file, no window needed
+    import plots  # noqa: F401  (registers the built-in plots)
+
+    if a.list or not a.inputs:
+        print("Plots (add yours in my_features.py with @custom_plot):")
+        for n, p in features.CUSTOM_PLOTS.items():
+            print(f"  {n:<22} [{p['scope']}] {p['description']}")
+        print("\nPer-fix metrics: " + ", ".join(features.FIX_METRICS))
+        print("Per-flight features: " + ", ".join(features.FLIGHT_FEATURES))
+        return
+    if a.plot not in features.CUSTOM_PLOTS:
+        sys.exit(f"unknown plot {a.plot!r}; choose from: {', '.join(features.CUSTOM_PLOTS)}")
+    spec = features.CUSTOM_PLOTS[a.plot]
+    import matplotlib.pyplot as plt
+
+    fixes, table, ap = _analyze_data(a)
+    ctx = features.Ctx(ap, fixes, table, None, {"x": a.x, "y": a.y})
+    if spec["scope"] == "flight":
+        if a.flight:
+            ids = features.find_flight(table, a.flight)
+            if not ids:
+                sys.exit(f"no flight matches {a.flight!r}. Examples: {', '.join(list(table.index)[:8])}")
+            if len(ids) > 1:
+                sys.exit(f"{a.flight!r} matches {len(ids)} flights; use the full id: {', '.join(ids[:10])}")
+            fid = ids[0]
+        else:
+            good = table[table["quality_pass"]] if table["quality_pass"].any() else table
+            fid = good["observations"].idxmax()
+            print(f"no --flight given; using {fid} (the longest flight)")
+        g = fixes[fixes["flight_id"] == fid]
+        ctx.features = table.loc[fid].to_dict()
+        ctx.options["highlight"] = fid
+        spec["fn"](g, ctx)
+    else:
+        ctx.options["highlight"] = features.find_flight(table, a.flight)[0] if a.flight and features.find_flight(table, a.flight) else None
+        spec["fn"](table, ctx)
+    if a.save:
+        Path(a.save).parent.mkdir(parents=True, exist_ok=True)
+        plt.savefig(a.save, dpi=150, bbox_inches="tight")
+        print(f"saved {a.save}")
+    else:
+        plt.show()
 
 
 def cmd_find_airport(a):
@@ -195,6 +377,64 @@ def main(argv=None):
     rd.add_argument("--no-overlays", action="store_true", help="skip runways/rings/airspace overlays")
     rd.add_argument("--open", action="store_true")
     rd.set_defaults(func=cmd_render)
+
+    def analysis_args(sp):
+        sp.add_argument("inputs", nargs="*" if sp.prog.endswith("plot") else "+",
+                        help="files, folders or .zip archives (same formats as `render`)")
+        sp.add_argument("--icao", help="comma-separated ICAO hex codes to keep")
+        sp.add_argument("--callsign", help="comma-separated callsign prefixes to keep")
+        sp.add_argument("--start", help="unix seconds or ISO time (UTC)")
+        sp.add_argument("--end", help="unix seconds or ISO time (UTC)")
+        sp.add_argument("--airport", help="airport code: adds distance-from-airport and height-above-field features")
+        sp.add_argument("--split-gap", type=float, default=30, metavar="MIN",
+                        help="start a new flight after this many minutes without a fix (0 = off, default 30)")
+        sp.add_argument("--min-fixes", type=int, default=5, help="drop flights with fewer fixes than this (default 5)")
+        sp.add_argument("--cluster", action="store_true", help="cluster flights with DBSCAN (needs scikit-learn)")
+        sp.add_argument("--cluster-features", help="comma-separated feature names to cluster on")
+        sp.add_argument("--eps", type=float, default=0.5, help="DBSCAN eps (default 0.5)")
+        sp.add_argument("--min-samples", type=int, default=5, help="DBSCAN min_samples (default 5)")
+
+    an = sub.add_parser("analyze", help="per-flight features and graphs in an interactive dashboard")
+    analysis_args(an)
+    an.add_argument("-o", "--output")
+    an.add_argument("--title")
+    an.add_argument("--csv", help="also save the feature table (one row per flight) to this CSV")
+    an.add_argument("--fixes-csv", help="also save every position fix with all metric columns to this CSV")
+    an.add_argument("--combined-csv", help="save ONE csv: every ADS-B fix with its flight's features on each row")
+    an.add_argument("--point-metrics", action="store_true",
+                     help="with --combined-csv, also include every other per-fix metric (vertical rate, turn rate, ...)")
+    an.add_argument("--max-points", type=int, default=1500, help="max fixes drawn per flight (default 1500)")
+    an.add_argument("--open", action="store_true", help="open the dashboard in a browser")
+    an.set_defaults(func=cmd_analyze)
+
+    ex = sub.add_parser("explore", help="two linked pages: each aircraft's geographic flight, and GMM/QDA clustering "
+                                         "of any features you choose")
+    analysis_args(ex)
+    ex.add_argument("-o", "--output", help="output folder (default: <input>_explore)")
+    ex.add_argument("--title")
+    ex.add_argument("--clusters", type=int, default=3, help="number of clusters for GMM and K-Means (default 3)")
+    ex.add_argument("--models", default=",".join(("gmm", "qda", "kmeans", "dbscan", "iforest", "svm", "gboost")),
+                    help="comma-separated models to fit and show (default: all of gmm,qda,kmeans,dbscan,iforest,svm,gboost)")
+    ex.add_argument("--outlier-fraction", type=float, default=0.05,
+                    help="Isolation Forest: expected share of outlier flights (default 0.05)")
+    ex.add_argument("--csv", help="also save the per-flight feature table to this CSV")
+    ex.add_argument("--fixes-csv", help="also save every position fix with all metric columns to this CSV")
+    ex.add_argument("--combined-csv", help="save ONE csv: every ADS-B fix with its flight's features on each row")
+    ex.add_argument("--point-metrics", action="store_true",
+                     help="with --combined-csv, also include the per-fix metrics (dynamic heading, deviation, ...)")
+    ex.add_argument("--no-enrich", action="store_true", help="skip the aircraft-type lookup")
+    ex.add_argument("--open", action="store_true", help="open the flights page in a browser")
+    ex.set_defaults(func=cmd_explore)
+
+    pl = sub.add_parser("plot", help="matplotlib graphs, including your own (see my_features.py)")
+    analysis_args(pl)
+    pl.add_argument("--plot", default="overview", help="plot name (default overview; --list shows all)")
+    pl.add_argument("--flight", help="flight id, ICAO hex or callsign (prefix) for flight plots")
+    pl.add_argument("--x", help="feature for the x axis of the scatter plot")
+    pl.add_argument("--y", help="feature for the y axis of the scatter plot")
+    pl.add_argument("--save", help="save the figure to this image file instead of opening a window")
+    pl.add_argument("--list", action="store_true", help="list available plots, metrics and features")
+    pl.set_defaults(func=cmd_plot)
 
     fa = sub.add_parser("find-airport", help="look up airport codes by name, city or code")
     fa.add_argument("query", help='e.g. "air force academy", "colorado springs", KCOS')
