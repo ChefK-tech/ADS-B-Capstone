@@ -12,6 +12,9 @@ Examples
   python adsb_playback.py find-airport "colorado springs"
   python adsb_playback.py analyze data/globe/2026-10-08/KCOS --airport KCOS --open     # per-flight features dashboard
   python adsb_playback.py explore data/globe/2026-10-08/KCOS --airport KCOS --open   # flights map + clustering page
+  python adsb_playback.py summarize combined.csv -o flights_summary.csv                 # one row per flight
+  python adsb_playback.py cluster flights_summary.csv -o clusters.html                  # cluster the flight summaries
+  python adsb_playback.py cluster combined.csv --on points -o clusters_points.html      # cluster every position fix
   python adsb_playback.py plot data/globe/2026-10-08/KCOS --airport KCOS --plot overview --flight UAL1234
 """
 from __future__ import annotations
@@ -161,6 +164,8 @@ def cmd_analyze(a):
         _write_fixes_csv(fixes, a.fixes_csv)
     if a.combined_csv:
         _write_combined_csv(fixes, table, a.combined_csv, a.point_metrics)
+    if a.summary_csv:
+        _write_summary(table, a.summary_csv)
     path = dashboard.build_dashboard(fixes, table, out, a.title or out.stem, ap, a.max_points)
     print(f"wrote {path} ({path.stat().st_size / 1024:.0f} KB)")
     if a.open:
@@ -198,6 +203,65 @@ def _write_fixes_csv(fixes: pd.DataFrame, path: str) -> None:
     print(f"wrote {path} (one row per position fix, {fixes.shape[1]} columns)")
 
 
+def _write_summary(table: pd.DataFrame, path: str, label_fn=None) -> pd.DataFrame:
+    """One CSV with ONE ROW PER FLIGHT: identifying columns, aircraft type and class, quality flag, every feature."""
+    import summary as S
+
+    flights = S.flights_from_table(table, label_fn)
+    S.write_summary_csv(flights, path)
+    return flights
+
+
+def cmd_summarize(a):
+    """Turn a combined / fixes CSV (many rows per flight) into the one-row-per-flight summary CSV."""
+    import summary as S
+
+    kind, df = S.read_csv(a.csv)
+    if kind == "flights":
+        sys.exit(f"{a.csv} already has one row per flight ({len(df)} flights); nothing to summarise.")
+    out = Path(a.output) if a.output else Path(a.csv).with_name(Path(a.csv).stem + "_summary.csv")
+    S.write_summary_csv(S.flights_from_points(df), out)
+
+
+def cmd_cluster(a):
+    """Build the clustering page straight from a CSV: a per-flight summary, or a table of every position fix."""
+    import clusters
+    import summary as S
+
+    clusters.require_sklearn()
+    kind, df = S.read_csv(a.csv)
+    on = a.on
+    if on == "points" and kind == "flights":
+        sys.exit(f"{a.csv} has one row per flight, so there are no individual points to cluster. "
+                 "Use a combined/fixes CSV for --on points.")
+    flights = S.flights_from_points(df) if kind == "points" else df
+    if on == "points":
+        df = df.copy()
+        df["aircraft_class"] = df["flight_id"].map(flights.set_index("flight_id")["aircraft_class"])
+        table = df
+    else:
+        table = flights
+    print(f"clustering on {S.describe(on, table)}")
+    only = [c.strip() for c in a.features.split(",")] if a.features else None
+    models = _parse_models(a.models, clusters)
+    out = Path(a.output) if a.output else Path(a.csv).with_name(Path(a.csv).stem + f"_{on}_clusters.html")
+    print("Fitting " + ", ".join(models) + " for every pair of features (this can take a few minutes)...")
+    path = clusters.build_page(table, out, a.title or out.stem, kind=on, k=a.clusters, models=models, eps=a.eps,
+                               min_samples=a.min_samples, outlier_fraction=a.outlier_fraction, only=only,
+                               max_points=a.max_cluster_points)
+    print(f"wrote {path} ({path.stat().st_size / 1024:.0f} KB)")
+    if a.open:
+        webbrowser.open(path.resolve().as_uri())
+
+
+def _parse_models(text: str, clusters) -> tuple:
+    models = tuple(m.strip() for m in text.split(",") if m.strip())
+    bad = [m for m in models if m not in clusters.ALL_MODELS]
+    if bad:
+        sys.exit(f"unknown model(s) {bad}; choose from {', '.join(clusters.ALL_MODELS)}")
+    return models
+
+
 def cmd_explore(a):
     """Two linked pages: the geographic flight of each aircraft, and the GMM/QDA clustering models."""
     import clusters
@@ -231,14 +295,27 @@ def cmd_explore(a):
     map_path.write_text(html.replace("</body>", link + "</body>", 1) if "</body>" in html else html + link,
                         encoding="utf-8")
 
-    models = tuple(m.strip() for m in a.models.split(",") if m.strip())
-    bad = [m for m in models if m not in clusters.ALL_MODELS]
-    if bad:
-        sys.exit(f"unknown model(s) {bad}; choose from {', '.join(clusters.ALL_MODELS)}")
+    import summary as S
+
+    models = _parse_models(a.models, clusters)
+    flights = S.flights_from_table(table, label_fn)                 # one row per flight, with the aircraft class
+    if a.summary_csv:
+        S.write_summary_csv(flights, a.summary_csv)
+    if a.cluster_on == "points":
+        pts = fixes.copy()
+        by_flight = flights.set_index("flight_id")
+        pts["aircraft_class"] = pts["flight_id"].map(by_flight["aircraft_class"])
+        for col in ("callsign", "icao24", "type"):
+            pts[col] = pts["flight_id"].map(by_flight[col])
+        cluster_table = pts
+    else:
+        cluster_table = flights
+    print(f"Clustering on {S.describe(a.cluster_on, cluster_table)}.")
     print("Fitting " + ", ".join(models) + " for every pair of features (this can take a few minutes)...")
-    cpath = clusters.build_page(table, out / "clusters.html", title + " - clustering", map_link="map.html",
-                                label_fn=label_fn, k=a.clusters, models=models, eps=a.eps,
-                                min_samples=a.min_samples, outlier_fraction=a.outlier_fraction)
+    cpath = clusters.build_page(cluster_table, out / "clusters.html", title + " - clustering", map_link="map.html",
+                                kind=a.cluster_on, k=a.clusters, models=models, eps=a.eps,
+                                min_samples=a.min_samples, outlier_fraction=a.outlier_fraction,
+                                max_points=a.max_cluster_points)
     print(f"wrote {cpath} ({cpath.stat().st_size / 1024:.0f} KB)")
     if a.csv:
         Path(a.csv).parent.mkdir(parents=True, exist_ok=True)
@@ -401,6 +478,7 @@ def main(argv=None):
     an.add_argument("--csv", help="also save the feature table (one row per flight) to this CSV")
     an.add_argument("--fixes-csv", help="also save every position fix with all metric columns to this CSV")
     an.add_argument("--combined-csv", help="save ONE csv: every ADS-B fix with its flight's features on each row")
+    an.add_argument("--summary-csv", help="save ONE csv with one row per flight: aircraft type + every feature")
     an.add_argument("--point-metrics", action="store_true",
                      help="with --combined-csv, also include every other per-fix metric (vertical rate, turn rate, ...)")
     an.add_argument("--max-points", type=int, default=1500, help="max fixes drawn per flight (default 1500)")
@@ -420,11 +498,40 @@ def main(argv=None):
     ex.add_argument("--csv", help="also save the per-flight feature table to this CSV")
     ex.add_argument("--fixes-csv", help="also save every position fix with all metric columns to this CSV")
     ex.add_argument("--combined-csv", help="save ONE csv: every ADS-B fix with its flight's features on each row")
+    ex.add_argument("--summary-csv", help="save ONE csv with one row per flight: aircraft type + every feature")
+    ex.add_argument("--cluster-on", choices=("flights", "points"), default="flights",
+                    help="what each dot on the clustering page is: one summary point per flight (default), "
+                         "or every position fix")
+    ex.add_argument("--max-cluster-points", type=int, default=2000,
+                    help="with --cluster-on points: use at most this many fixes, spread over all flights (default 2000)")
     ex.add_argument("--point-metrics", action="store_true",
                      help="with --combined-csv, also include the per-fix metrics (dynamic heading, deviation, ...)")
     ex.add_argument("--no-enrich", action="store_true", help="skip the aircraft-type lookup")
     ex.add_argument("--open", action="store_true", help="open the flights page in a browser")
     ex.set_defaults(func=cmd_explore)
+
+    sm = sub.add_parser("summarize", help="turn a combined/fixes CSV into a CSV with one row per flight")
+    sm.add_argument("csv")
+    sm.add_argument("-o", "--output", help="default: <csv>_summary.csv")
+    sm.set_defaults(func=cmd_summarize)
+
+    cl = sub.add_parser("cluster", help="clustering page straight from a CSV: flight summaries or every point")
+    cl.add_argument("csv", help="a summary CSV (one row per flight) or a combined/fixes CSV (many rows per flight)")
+    cl.add_argument("--on", choices=("flights", "points"), default="flights",
+                    help="flights: one point per flight (default; a combined CSV is summarised first). "
+                         "points: every position fix is a point (needs a combined/fixes CSV)")
+    cl.add_argument("--features", help="comma-separated columns to use (default: all suitable numeric columns)")
+    cl.add_argument("--max-cluster-points", type=int, default=2000,
+                    help="with --on points: use at most this many fixes, spread over all flights (default 2000)")
+    cl.add_argument("--clusters", type=int, default=3, help="number of clusters for GMM and K-Means (default 3)")
+    cl.add_argument("--models", default=",".join(("gmm", "qda", "kmeans", "dbscan", "iforest", "svm", "gboost")))
+    cl.add_argument("--eps", type=float, default=0.5, help="DBSCAN eps (default 0.5)")
+    cl.add_argument("--min-samples", type=int, default=5, help="DBSCAN min_samples (default 5)")
+    cl.add_argument("--outlier-fraction", type=float, default=0.05)
+    cl.add_argument("-o", "--output")
+    cl.add_argument("--title")
+    cl.add_argument("--open", action="store_true")
+    cl.set_defaults(func=cmd_cluster)
 
     pl = sub.add_parser("plot", help="matplotlib graphs, including your own (see my_features.py)")
     analysis_args(pl)

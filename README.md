@@ -156,6 +156,33 @@ features is fitted when the page is built, which takes a minute or more for the 
 or fewer models is faster), and switching pairs on the page is instant. SVM, Gradient Boosting and Isolation
 Forest are stored as a coarse decision grid per pair, so their boundaries are slightly stepped.
 
+### One row per flight, or every point
+Two views of the same data feed the clustering page:
+
+| Mode | Each dot is | File |
+|---|---|---|
+| `flights` (default) | one flight, summarised: aircraft type + every feature | a summary CSV |
+| `points` | one position fix, with its own speed, turn rate, deviation, ... | a combined / fixes CSV |
+
+```bash
+# write the one-row-per-flight CSV while analysing
+python3 adsb_playback.py explore data/globe/2026-10-08/KCOS --airport KCOS --summary-csv flights_summary.csv
+python3 adsb_playback.py analyze data/globe/2026-10-08/KCOS --airport KCOS --summary-csv flights_summary.csv
+
+# or collapse an existing combined CSV, no recomputing
+python3 adsb_playback.py summarize combined.csv -o flights_summary.csv
+
+# cluster page on the flight summaries, or on every point (thinned to --max-cluster-points)
+python3 adsb_playback.py cluster flights_summary.csv -o clusters.html
+python3 adsb_playback.py cluster combined.csv --on points --max-cluster-points 2000 -o clusters_points.html
+python3 adsb_playback.py explore folder/ --airport KCOS --cluster-on points
+```
+The summary CSV has `flight_id, callsign, icao24, reg, type, aircraft_class, origin, dest, start_time,
+quality_pass`, then one column per feature. `aircraft_class` is what `aircraft_class()` in `my_features.py` returns
+(the ICAO type by default) and is what QDA, SVM and Gradient Boosting learn. In `points` mode the per-fix columns
+are used (speed, deviations, ...), and cross-validated accuracy keeps all of a flight's fixes in the same fold so a
+model is never tested on a flight it trained on. Use `--features a,b,c` with `cluster` to pick the columns.
+
 ### Efficiency
 `efficiency` = distance actually flown / the shortest (great-circle) distance from the flight's first fix to its
 last. 1.0 is a perfectly direct flight, 2.0 means it flew twice as far as the straight line. It is blank when the

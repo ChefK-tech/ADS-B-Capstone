@@ -1,5 +1,7 @@
-"""Build the interactive model page: seven models for ANY pair of flight features, as one self-contained HTML
+"""Build the interactive model page: seven models for ANY pair of features, as one self-contained HTML
 file that works offline.
+
+The dots can be FLIGHTS (one summary point per flight) or POINTS (every position fix is a dot); see summary.py.
 
     unsupervised   GMM, K-Means, DBSCAN, Isolation Forest (outliers)
     supervised     QDA, SVM, Gradient Boosting          (learn the labels returned by aircraft_class())
@@ -22,6 +24,7 @@ import numpy as np
 import pandas as pd
 
 import features as F
+import summary as S
 
 TEMPLATE = Path(__file__).with_name("cluster_template.html")
 MIN_FLIGHTS = 10            # a pair needs at least this many flights that have both features
@@ -73,15 +76,17 @@ def _encode(ids: np.ndarray) -> str:
 
 def fit_pair(xy: np.ndarray, labels: np.ndarray, classes: list[str], k: int = 3, min_per_class: int = 5,
              reg: float = 0.1, models=ALL_MODELS, grid=(100, 70), eps: float = 0.5, min_samples: int = 5,
-             outlier_fraction: float = 0.05):
-    """Fit the chosen models on two features. Parameters are returned in the features' original units.
+             outlier_fraction: float = 0.05, groups: np.ndarray | None = None):
+    """Fit the chosen models on two features. `groups` (the flight of every row) is given when rows are
+    position fixes rather than flights: classes are then counted in flights and cross-validation keeps each
+    flight's fixes together, so the accuracy isn't inflated by testing on fixes of a flight it trained on. Parameters are returned in the features' original units.
     None if the pair can't be fitted at all. A model that fails on a pair is simply left out."""
     from sklearn.cluster import DBSCAN, KMeans
     from sklearn.discriminant_analysis import QuadraticDiscriminantAnalysis
     from sklearn.ensemble import GradientBoostingClassifier, IsolationForest
     from sklearn.metrics import adjusted_rand_score
     from sklearn.mixture import GaussianMixture
-    from sklearn.model_selection import StratifiedKFold, cross_val_predict
+    from sklearn.model_selection import StratifiedGroupKFold, StratifiedKFold, cross_val_predict
     from sklearn.pipeline import make_pipeline
     from sklearn.preprocessing import StandardScaler
     from sklearn.svm import SVC
@@ -99,7 +104,7 @@ def fit_pair(xy: np.ndarray, labels: np.ndarray, classes: list[str], k: int = 3,
                     np.repeat(b[3] - (np.arange(gy) + .5) / gy * (b[3] - b[2]), gx)]   # row-major, top row first
     G = (centers - mu) / sd                                                            # the grid in standardised units
 
-    counts = pd.Series(labels).value_counts()
+    counts = (pd.Series(groups).groupby(labels).nunique() if groups is not None else pd.Series(labels).value_counts())
     kept = [c for c in classes if counts.get(c, 0) >= min_per_class]
     keep = np.isin(labels, kept)
     cls = {c: i for i, c in enumerate(kept)}
@@ -110,12 +115,22 @@ def fit_pair(xy: np.ndarray, labels: np.ndarray, classes: list[str], k: int = 3,
         return float(adjusted_rand_score(yk, pred[keep])) if yk is not None else None
 
     def cv_accuracy(est):
-        folds = min(5, int(np.bincount(yk).min()))
-        if folds < 2:
+        try:
+            if groups is None:
+                folds = min(5, int(np.bincount(yk).min()))
+                if folds < 2:
+                    return None
+                cv, kw = StratifiedKFold(folds, shuffle=True, random_state=0), {}
+            else:
+                gk = groups[keep]
+                folds = min(5, int(pd.Series(gk).groupby(yk).nunique().min()))
+                if folds < 2:
+                    return None
+                cv, kw = StratifiedGroupKFold(folds, shuffle=True, random_state=0), {"groups": gk}
+            pred = cross_val_predict(make_pipeline(StandardScaler(), est), xy[keep], yk, cv=cv, **kw)
+            return float((pred == yk).mean())
+        except Exception:                      # a fold that loses a class etc.: no cross-validated figure
             return None
-        pred = cross_val_predict(make_pipeline(StandardScaler(), est), xy[keep], yk,
-                                 cv=StratifiedKFold(folds, shuffle=True, random_state=0))
-        return float((pred == yk).mean())
 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
@@ -172,18 +187,40 @@ def fit_pair(xy: np.ndarray, labels: np.ndarray, classes: list[str], k: int = 3,
 
 def build_payload(table: pd.DataFrame, label_fn=None, k: int = 3, only: list[str] | None = None,
                   min_per_class: int = 5, reg: float = 0.1, verbose: bool = True, models=ALL_MODELS,
-                  eps: float = 0.5, min_samples: int = 5, outlier_fraction: float = 0.05, n_jobs: int = -1) -> dict:
+                  eps: float = 0.5, min_samples: int = 5, outlier_fraction: float = 0.05, n_jobs: int = -1,
+                  kind: str = "flights", max_points: int = 2000) -> dict:
+    """kind="flights": each row of `table` is one flight (the per-flight summary).
+    kind="points":  each row is one position fix (needs a flight_id column); at most ~max_points are kept,
+                    spread over all flights, because every model is fitted for every pair of features."""
     require_sklearn()
-    label_fn = label_fn or (lambda row: row.get("type") or "unknown")
-    meta = {n: f for n, f in F.FLIGHT_FEATURES.items() if n in table.columns}
-    names = [n for n in (only or list(meta)) if n in table.columns]
+    if kind not in ("flights", "points"):
+        raise SystemExit("kind must be 'flights' or 'points'")
+    table = table.reset_index() if "flight_id" not in table.columns else table.reset_index(drop=True)
+    if kind == "points" and "flight_id" not in table.columns:
+        raise SystemExit("clustering on points needs a flight_id column")
+    available = S.default_features(table, kind)                    # decided on the full table, before thinning
+    if kind == "points":
+        n_all = len(table)
+        table = S.sample_points(table, max_points)
+        if verbose and len(table) < n_all:
+            print(f"  using {len(table):,} of {n_all:,} points (--max-cluster-points), spread over every flight", flush=True)
+    names = [n for n in (only or available) if n in table.columns]
     num = table[names].apply(pd.to_numeric, errors="coerce").replace([np.inf, -np.inf], np.nan)
     names = [n for n in names if num[n].notna().sum() >= MIN_FLIGHTS and num[n].std() > 1e-9]
     if len(names) < 2:
-        raise SystemExit("need at least two numeric features with enough flights to cluster")
+        raise SystemExit("need at least two numeric features with enough rows to cluster")
     num = num[names]
+    meta = {n: S.feature_meta(n) for n in names}
 
-    labels = np.array([str(label_fn(table.loc[i])) for i in table.index])
+    # One label per flight (from its first row), then given to every row of that flight.
+    first_rows = table.drop_duplicates("flight_id").set_index("flight_id")
+    if label_fn is None and "aircraft_class" in first_rows.columns:
+        lab_of = first_rows["aircraft_class"].astype(str).to_dict()
+    else:
+        fn = label_fn or (lambda row: row.get("type") or "unknown")
+        lab_of = {fid: str(fn(r)) for fid, r in first_rows.iterrows()}
+    labels = table["flight_id"].map(lab_of).astype(str).to_numpy()
+    groups = table["flight_id"].astype(str).to_numpy() if kind == "points" else None
     classes = sorted(set(labels))
     pairs = list(combinations(range(len(names)), 2))
     grid = _grid_shape(len(pairs))
@@ -194,7 +231,7 @@ def build_payload(table: pd.DataFrame, label_fn=None, k: int = 3, only: list[str
         if not ok.any():
             return None
         return fit_pair(arrays[ok][:, [i, j]], labels[ok], classes, k, min_per_class, reg, models, grid,
-                        eps, min_samples, outlier_fraction)
+                        eps, min_samples, outlier_fraction, None if groups is None else groups[ok])
 
     results = None
     if n_jobs != 1 and len(pairs) > 4:
@@ -218,10 +255,14 @@ def build_payload(table: pd.DataFrame, label_fn=None, k: int = 3, only: list[str
     if verbose:
         print(f"  fitted {len(pairs)} feature pairs ({len(fitted)} with enough flights)")
 
-    flights = [{"id": str(fid), "cs": str(row.get("callsign") or ""), "icao": str(row["icao24"]),
-                "type": str(row.get("type") or ""), "label": lab}
-               for (fid, row), lab in zip(table.iterrows(), labels)]
-    return {"k": k, "classes": classes, "flights": flights,
+    def txt(v):
+        return "" if v is None or (isinstance(v, float) and math.isnan(v)) else str(v)
+
+    flights = [{"id": str(r.flight_id), "cs": txt(getattr(r, "callsign", "")), "icao": txt(getattr(r, "icao24", "")),
+                "type": txt(getattr(r, "type", "")), "label": lab}
+               for r, lab in zip(table.itertuples(index=False), labels)]
+    return {"k": k, "kind": kind, "unit": "flights" if kind == "flights" else "points", "classes": classes,
+            "flights": flights,
             "features": [{"name": n, "label": meta[n]["label"], "unit": meta[n]["unit"],
                           "digits": meta[n]["digits"]} for n in names],
             "x": [[_num(v) for v in row] for row in num.to_numpy()], "models": fitted,

@@ -43,7 +43,7 @@ const $ = id => document.getElementById(id);
 const PAL = ["#1f77b4","#ff7f0e","#2ca02c","#d62728","#9467bd","#8c564b","#e377c2","#7f7f7f","#bcbd22","#17becf"];
 const OTHER = "#9aa0a6";
 const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
-const FE = D.features, FL = D.flights;
+const FE = D.features, FL = D.flights, U = D.unit || "flights";
 if (!$("maplink").getAttribute("href")) $("maplink").style.display = "none";
 
 FE.forEach((f, i) => { for (const id of ["fx", "fy"]) { const o = document.createElement("option");
@@ -153,8 +153,8 @@ function render() {
   const m = modelFor(i, j);
   const pts = [];
   D.x.forEach((row, k) => { if (row[i] != null && row[j] != null) pts.push({i: k, x: row[i], y: row[j]}); });
-  $("info").textContent = pts.length + " of " + FL.length + " flights have both features";
-  if (!m) { blank("Not enough flights have both of these features to fit a model."); return; }
+  $("info").textContent = pts.length + " of " + FL.length + " " + U + " have both features";
+  if (!m) { blank("Not enough " + U + " have both of these features to fit a model."); return; }
   const b = m.b, sw = m.swapped;
   const xs = pts.map(p => p.x), ys = pts.map(p => p.y), px = (Math.max(...xs) - Math.min(...xs) || 1) * .08, py = (Math.max(...ys) - Math.min(...ys) || 1) * .08;
   const view = Object.assign(b ? (sw ? {x0: b[2], x1: b[3], y0: b[0], y1: b[1]} : {x0: b[0], x1: b[1], y0: b[2], y1: b[3]})
@@ -168,28 +168,28 @@ function render() {
   if (has("gmm") && m.g) {
     const gc = comps(m.g), ks = pts.map(p => best(gc, p.x, p.y)), cnt = countBy(ks, gc.length);
     draw($("c_gmm"), view, (x, y) => best(gc, x, y), clusterColour, pts.map((p, n) => ({...p, c: clusterColour(ks[n])})));
-    $("s_gmm").textContent = "Fitted on " + m.n + " flights, " + gc.length + " clusters." + ari(m.ari);
+    $("s_gmm").textContent = "Fitted on " + m.n + " " + U + ", " + gc.length + " clusters." + ari(m.ari);
     $("l_gmm").innerHTML = clusterLegend(cnt, k => ", weight " + (m.g[k][0] * 100).toFixed(0) + "%");
   } else if (has("gmm")) say("gmm", "Not fitted for this pair.");
 
   if (has("kmeans") && m.km) {
     const ks = pts.map(p => nearestCentre(m.km, p.x, p.y)), cnt = countBy(ks, m.km.c.length);
     draw($("c_kmeans"), view, (x, y) => nearestCentre(m.km, x, y), clusterColour, pts.map((p, n) => ({...p, c: clusterColour(ks[n])})), m.km.c);
-    $("s_kmeans").textContent = "Fitted on " + m.n + " flights, " + m.km.c.length + " clusters (black crosses are the centres)." + ari(m.km.ari);
+    $("s_kmeans").textContent = "Fitted on " + m.n + " " + U + ", " + m.km.c.length + " clusters (black crosses are the centres)." + ari(m.km.ari);
     $("l_kmeans").innerHTML = clusterLegend(cnt);
   } else if (has("kmeans")) say("kmeans", "Not fitted for this pair.");
 
   if (has("dbscan") && m.db) {
     const lab = m.db.l, noise = "#9aa0a6", cnt = countBy(lab, m.db.nc);
     draw($("c_dbscan"), view, null, null, pts.map((p, n) => ({...p, c: lab[n] < 0 ? noise : clusterColour(lab[n])})));
-    $("s_dbscan").textContent = m.db.nc + " cluster(s) and " + m.db.nn + " noise point(s) (eps " + m.db.eps + " in standardised units, min " + m.db.ms + " flights). DBSCAN has no boundary to draw." + ari(m.db.ari);
+    $("s_dbscan").textContent = m.db.nc + " cluster(s) and " + m.db.nn + " noise point(s) (eps " + m.db.eps + " in standardised units, min " + m.db.ms + " " + U + "). DBSCAN has no boundary to draw." + ari(m.db.ari);
     $("l_dbscan").innerHTML = clusterLegend(cnt) + dot(noise, `noise (${m.db.nn})`);
   } else if (has("dbscan")) say("dbscan", "Not fitted for this pair.");
 
   if (has("iforest") && m.if) {
     const f = m.if.f, out = "#d62728", norm = "#5b7db1";
     draw($("c_iforest"), view, gridRegion(m.if.g, m.gs, b, sw), k => k ? out : null, pts.map((p, n) => ({...p, c: f[n] ? out : norm})));
-    $("s_iforest").textContent = m.if.n + " of " + m.n + " flights flagged as outliers (expected outlier share " + (m.if.c * 100).toFixed(0) + "%). The red area is where a flight would be flagged.";
+    $("s_iforest").textContent = m.if.n + " of " + m.n + " " + U + " flagged as outliers (expected outlier share " + (m.if.c * 100).toFixed(0) + "%). The red area is where a flight would be flagged.";
     $("l_iforest").innerHTML = dot(norm, `normal (${m.n - m.if.n})`) + dot(out, `outlier (${m.if.n})`);
   } else if (has("iforest")) say("iforest", "Not fitted for this pair.");
 
