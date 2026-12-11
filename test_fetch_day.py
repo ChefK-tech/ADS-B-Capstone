@@ -100,6 +100,21 @@ class Detection(unittest.TestCase):
         self.assertEqual(len(out["trace"]), 2 * len(d))
         self.assertEqual(sum(1 for p in out["trace"] if p[6] & 2), 2)
 
+    def test_turnaround_heard_throughout_is_still_a_departure(self):
+        """A big airport: heard landing, taxiing, parked and taking off again with no gap and no leg flag."""
+        a, d = arrival(), departure()
+        out = keep(chain(a, taxiing(), d, gap=5, flag=False))
+        self.assertIsNotNone(out)
+        self.assertEqual(sum(1 for p in out["trace"] if p[6] & 2), 1)       # one flight: the departure
+        self.assertGreaterEqual(len(out["trace"]), len(d))                  # all of it (plus a little taxi)
+        self.assertLessEqual(out["trace"][-1][0] - out["trace"][0][0],
+                             d[-1][0] - d[0][0] + fetch_day.TAXI_LEAD_S + 10)
+
+    def test_two_turnarounds_give_two_departures(self):
+        d = departure()
+        out = keep(chain(d, taxiing(), d, gap=5, flag=False))
+        self.assertEqual(sum(1 for p in out["trace"] if p[6] & 2), 2)
+
     def test_thresholds(self):
         pts = departure()
         self.assertIsNone(fetch_day.departure_trace({"trace": pts}, COS, 3, 1000, 50000))          # climb too big

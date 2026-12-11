@@ -386,9 +386,40 @@ IMPUTE_MISSING = True       # blank feature values (e.g. vertical turn rate on a
                             # filled with that feature's median; False drops any flight with a blank instead
 
 
+# Aircraft classes: ICAO type codes grouped by how the aircraft fly. Predicting the exact type (29+ classes, a
+# C172 and an SR20 fly almost alike) is a much harder target; these six groups are what the supervised models learn
+# and what the clustering page colours by. Add a code to a set to move it; a code in no set becomes "other".
+AIRCRAFT_GROUPS = {
+    "glider": {"DG1T", "GLID", "DG80", "DG50", "DG40", "AS21", "AS32", "DUOD", "JANU", "LS8", "SGS2", "S10S"},
+    "helicopter": {"AS50", "A119", "H60", "R44", "R22", "R66", "EC35", "EC45", "EC30", "EC55", "B407", "B06", "B429",
+                   "A109", "A139", "H47", "UH1", "UH1Y", "S76", "AS65", "H500"},
+    "piston": {"C172", "DA62", "PA25", "BE65", "PTS2", "EVOT", "COL4", "SR20", "SR22", "S22T", "PA18", "PA46", "P28A", "P28B", "P28R", "PIAT", "DA40", "DA20",
+               "DA42", "C182", "C82S", "C82R", "C150", "C152", "C162", "C170", "C177", "C180", "C185", "C206",
+               "T206", "C210", "T210", "P210", "C72R", "RV6", "RV7", "RV8", "RV9", "RV10", "RV12", "BE33", "BE35",
+               "BE36", "BE55", "BE58", "B58T", "BE76", "BE95", "C421", "C310", "C340", "M20P", "M20J", "M20T",
+               "BL8", "CH7A", "P32R", "PA32", "PA34", "PA44", "PA24", "PA22", "J3", "HUSK", "M7", "AA5", "AP22",
+               "AP32", "NG5", "LNC2", "LNC4", "GLAS", "CRER", "AEST", "AC11", "BE23", "BE24", "GA8"},
+    "turboprop": {"P46T", "SW3", "E120", "C441", "P180", "D328", "PC12", "PC6T", "DHC6", "BE9L", "BE9T", "BE20", "BE30", "B350", "BE10", "BE99", "M600",
+                  "M700", "PAY2", "PAY3", "EPIC", "TBM7", "TBM8", "TBM9", "C208", "KODI", "SW4", "DH8A", "DH8B",
+                  "DH8C", "DH8D", "AT72", "AT76", "C30J", "C130", "B190"},
+    "business_jet": {"C25A", "GALX", "FA50", "C25B", "C25C", "C25M", "C510", "C525", "C550", "C560", "C56X", "C680", "C68A",
+                     "C700", "C750", "E50P", "E55P", "E545", "E550", "EA50", "F2TH", "F900", "FA7X", "FA8X", "LJ35",
+                     "LJ45", "LJ60", "LJ75", "G280", "GLF4", "GLF5", "GLF6", "GLEX", "GL5T", "GL7T", "CL30", "CL35",
+                     "CL60", "H25B", "HDJT", "PC24", "SF50", "PRM1", "BE40"},
+    "airliner_heavy": {"CRJ2", "A35K", "A306", "J328", "E135", "E145", "A359", "BCS1", "BCS3", "CRJ7", "CRJ9", "E170", "E75L", "E75S", "E190", "E195", "B737", "B738", "B739",
+                       "B38M", "B39M", "B752", "B753", "B763", "B772", "B789", "A319", "A320", "A321", "A20N",
+                       "A21N", "MD11", "B744", "C17", "C5M", "K35R", "KC46", "E3TF"},
+}
+_CLASS_OF_TYPE = {t: cls for cls, types in AIRCRAFT_GROUPS.items() for t in types}
+
+
 def aircraft_class(row):
-    """The label QDA learns. Default: the ICAO type code. Edit to group types, e.g. {"C172": "light", ...}."""
-    return row["type"] or "unknown"
+    """The label the supervised models learn: the group of the flight's ICAO type code (see AIRCRAFT_GROUPS).
+    Return row["type"] here instead to go back to one class per exact type."""
+    t = row.get("type") if hasattr(row, "get") else row["type"]
+    if not isinstance(t, str) or not t.strip():
+        return "unknown"
+    return _CLASS_OF_TYPE.get(t.strip().upper(), "other")
 
 
 @custom_plot("gmm_qda_boundaries", scope="all",

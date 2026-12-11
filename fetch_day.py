@@ -223,19 +223,41 @@ CLIMB_WINDOW_S = 600    # the climb that proves a takeoff must happen within thi
 MIN_LEG_POINTS = 10
 
 
+TAXI_LEAD_S = 300       # a takeoff's piece starts with at most this much of the taxi/ground roll before liftoff
+
+
+def _on_ground(p) -> bool:
+    """The transponder says the aircraft is on the ground (altitude "ground")."""
+    return len(p) > 3 and p[3] == "ground"
+
+
 def split_legs(pts: list) -> list[list]:
-    """Split a trace into flights: a point flagged "new leg" (bit 2) or a long silence starts a new one."""
-    legs, cur, prev_t = [], [], None
-    for p in pts:
-        flags = p[6] if len(p) > 6 and isinstance(p[6], int) else 0
-        if cur and (flags & 2 or (prev_t is not None and p[0] - prev_t > LEG_GAP_S)):
-            legs.append(cur)
-            cur = []
-        cur.append(p)
-        prev_t = p[0]
-    if cur:
-        legs.append(cur)
-    return legs
+    """Split a trace into pieces ("legs"); follow_flights() then decides which pieces are flights.
+    A new piece starts at
+      * a point flagged "new leg" (bit 2) by readsb,
+      * a silence longer than LEG_GAP_S, and
+      * a LIFTOFF: the previous fix said "ground" and this one is airborne. The piece starts with the last
+        TAXI_LEAD_S of ground/slow fixes before the liftoff, so launched_here() sees it start on the field.
+    The liftoff rule matters at big, well-covered airports: an airliner is heard all through landing, taxi, the
+    turnaround and the next takeoff, with no gap and no leg flag, so without it the departure was glued to the
+    end of the arrival and never recognised as a takeoff (KDEN 2026-10-08: 158 of ~1,040 takeoffs found).
+    Only the explicit "ground" report counts as a liftoff, not low speed, so a hovering helicopter isn't split."""
+    if not pts:
+        return []
+    starts = [0]
+    for i in range(1, len(pts)):
+        p, q = pts[i - 1], pts[i]
+        flags = q[6] if len(q) > 6 and isinstance(q[6], int) else 0
+        if flags & 2 or q[0] - p[0] > LEG_GAP_S:
+            starts.append(i)
+        elif _on_ground(p) and not _on_ground(q):                 # liftoff
+            j = i
+            while j - 1 >= starts[-1] and (_on_ground(pts[j - 1]) or _gs(pts[j - 1]) < LAND_SPEED_KT) \
+                    and q[0] - pts[j - 1][0] <= TAXI_LEAD_S:
+                j -= 1
+            if j > starts[-1]:
+                starts.append(j)
+    return [pts[a:b] for a, b in zip(starts, starts[1:] + [len(pts)])]
 
 
 def launched_here(leg: list, ap: dict, radius_nm: float, agl_ft: float, climb_ft: float) -> bool:
